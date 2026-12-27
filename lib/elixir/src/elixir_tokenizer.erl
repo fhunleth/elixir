@@ -125,8 +125,6 @@ tokenize(String, Line, Column, #elixir_tokenizer{} = Scope) ->
   tokenize(String, Line, Column, Scope, []);
 
 tokenize(String, Line, Column, Opts) ->
-  IdentifierTokenizer = elixir_config:identifier_tokenizer(),
-
   Scope =
     lists:foldl(fun
       ({check_terminators, false}, Acc) ->
@@ -148,7 +146,7 @@ tokenize(String, Line, Column, Opts) ->
         Acc#elixir_tokenizer{max_integer_bytes=MaxIntegerBytes};
       (_, Acc) ->
         Acc
-    end, #elixir_tokenizer{identifier_tokenizer=IdentifierTokenizer}, Opts),
+    end, #elixir_tokenizer{}, Opts),
 
   tokenize(String, Line, Column, Scope, []).
 
@@ -156,10 +154,9 @@ tokenize(String, Line, Opts) ->
   tokenize(String, Line, 1, Opts).
 
 tokenize([], Line, Column, #elixir_tokenizer{cursor_completion=Cursor} = Scope, Tokens) when Cursor /= false ->
-  #elixir_tokenizer{ascii_identifiers_only=Ascii, terminators=Terminators, warnings=Warnings} = Scope,
+  #elixir_tokenizer{terminators=Terminators, warnings=Warnings} = Scope,
   {CursorColumn, AccTokens} = add_cursor(Line, Column, Cursor, Tokens),
-  AllWarnings = maybe_unicode_lint_warnings(Ascii, Tokens, Warnings),
-  {ok, Line, CursorColumn, AllWarnings, AccTokens, Terminators};
+  {ok, Line, CursorColumn, Warnings, AccTokens, Terminators};
 
 tokenize([], EndLine, EndColumn, #elixir_tokenizer{terminators=[{Start, {StartLine, StartColumn, _}, _} | _]} = Scope, Tokens) ->
   End = terminator(Start),
@@ -176,10 +173,8 @@ tokenize([], EndLine, EndColumn, #elixir_tokenizer{terminators=[{Start, {StartLi
   ],
   error({Meta, [Formatted, Hint], []}, [], Scope, Tokens);
 
-tokenize([], Line, Column, #elixir_tokenizer{} = Scope, Tokens) ->
-  #elixir_tokenizer{ascii_identifiers_only=Ascii, warnings=Warnings} = Scope,
-  AllWarnings = maybe_unicode_lint_warnings(Ascii, Tokens, Warnings),
-  {ok, Line, Column, AllWarnings, Tokens, []};
+tokenize([], Line, Column, #elixir_tokenizer{warnings=Warnings}, Tokens) ->
+  {ok, Line, Column, Warnings, Tokens, []};
 
 % VC merge conflict
 
@@ -578,17 +573,14 @@ tokenize([$:, H | T] = Original, Line, Column, BaseScope, Tokens) when ?is_quote
 
 tokenize([$: | String] = Original, Line, Column, Scope, Tokens) ->
   case tokenize_identifier(String, Line, Column, Scope, false) of
-    {_Kind, Unencoded, Atom, Rest, Length, Ascii, _Special} ->
+    {_Kind, Unencoded, Atom, Rest, Length, _Ascii, _Special} ->
       NewScope = maybe_warn_for_ambiguous_bang_before_equals(atom, Unencoded, Rest, Line, Column, Scope),
-      TrackedScope = track_ascii(Ascii, NewScope),
       Token = {atom, {Line, Column, Unencoded}, Atom},
-      tokenize(Rest, Line, Column + 1 + Length, TrackedScope, [Token | Tokens]);
+      tokenize(Rest, Line, Column + 1 + Length, NewScope, [Token | Tokens]);
     empty when Scope#elixir_tokenizer.cursor_completion == false ->
       unexpected_token(Original, Line, Column, Scope, Tokens);
     empty ->
       tokenize([], Line, Column, Scope, Tokens);
-    {unexpected_token, Length} ->
-      unexpected_token(lists:nthtail(Length - 1, String), Line, Column + Length - 1, Scope, Tokens);
     {error, Reason} ->
       error(Reason, Original, Scope, Tokens)
   end;
@@ -684,11 +676,10 @@ tokenize([$. | T], Line, Column, Scope, Tokens) ->
 
 % Identifiers
 
-tokenize(String, Line, Column, OriginalScope, Tokens) ->
-  case tokenize_identifier(String, Line, Column, OriginalScope, not previous_was_dot(Tokens)) of
+tokenize(String, Line, Column, Scope, Tokens) ->
+  case tokenize_identifier(String, Line, Column, Scope, not previous_was_dot(Tokens)) of
     {Kind, Unencoded, Atom, Rest, Length, Ascii, Special} ->
       HasAt = lists:member(at, Special),
-      Scope = track_ascii(Ascii, OriginalScope),
 
       case Rest of
         [$: | T] when ?is_space(hd(T)) ->
@@ -720,23 +711,20 @@ tokenize(String, Line, Column, OriginalScope, Tokens) ->
       end;
 
     {keyword, Atom, Type, Rest, Length} ->
-      tokenize_keyword(Type, Rest, Line, Column, Atom, Length, OriginalScope, Tokens);
+      tokenize_keyword(Type, Rest, Line, Column, Atom, Length, Scope, Tokens);
 
-    empty when OriginalScope#elixir_tokenizer.cursor_completion == false ->
-      unexpected_token(String, Line, Column, OriginalScope, Tokens);
+    empty when Scope#elixir_tokenizer.cursor_completion == false ->
+      unexpected_token(String, Line, Column, Scope, Tokens);
 
     empty  ->
       case String of
-        [$~, L] when ?is_upcase(L); ?is_downcase(L) -> tokenize([], Line, Column, OriginalScope, Tokens);
-        [$~] -> tokenize([], Line, Column, OriginalScope, Tokens);
-        _ -> unexpected_token(String, Line, Column, OriginalScope, Tokens)
+        [$~, L] when ?is_upcase(L); ?is_downcase(L) -> tokenize([], Line, Column, Scope, Tokens);
+        [$~] -> tokenize([], Line, Column, Scope, Tokens);
+        _ -> unexpected_token(String, Line, Column, Scope, Tokens)
       end;
 
-    {unexpected_token, Length} ->
-      unexpected_token(lists:nthtail(Length - 1, String), Line, Column + Length - 1, OriginalScope, Tokens);
-
     {error, Reason} ->
-      error(Reason, String, OriginalScope, Tokens)
+      error(Reason, String, Scope, Tokens)
   end.
 
 previous_was_dot([{'.', _} | _]) -> true;
@@ -1066,8 +1054,8 @@ eol(_Line, _Column, [{eol, {Line, Column, Count}} | Tokens]) ->
 eol(Line, Column, Tokens) ->
   [{eol, {Line, Column, 1}} | Tokens].
 
-is_unnecessary_quote([Part], Scope) when is_list(Part) ->
-  case (Scope#elixir_tokenizer.identifier_tokenizer):tokenize(Part) of
+is_unnecessary_quote([Part], _Scope) when is_list(Part) ->
+  case tokenize(Part) of
     {identifier, _, [], _, true, Special} -> not lists:member(at, Special);
     _ -> false
   end;
@@ -1409,27 +1397,46 @@ preserve_comments(Line, Column, Tokens, Comment, Rest, Scope) ->
 %% Identifiers
 
 tokenize([H | T]) when ?is_upcase(H) ->
-  {Acc, Rest, Length, Special} = tokenize_continue(T, [H], 1, []),
-  {alias, lists:reverse(Acc), Rest, Length, true, Special};
-tokenize([H | T]) when ?is_downcase(H); H =:= $_ ->
-  {Acc, Rest, Length, Special} = tokenize_continue(T, [H], 1, []),
-  {identifier, lists:reverse(Acc), Rest, Length, true, Special};
-tokenize(_List) ->
+  tokenize_continue(T, [H], 1, alias, true, []);
+tokenize([H | T]) when H =:= $_ ->
+  tokenize_continue(T, [H], 1, identifier, true, []);
+tokenize([H | T]) ->
+  case unicode:is_id_start(H) of
+    true ->
+      Kind = case unicode:category(H) of
+        {letter, Case} when Case =:= uppercase; Case =:= titlecase -> atom;
+        _ -> identifier
+      end,
+      tokenize_continue(T, [H], 1, Kind, H < 128, []);
+    false ->
+      {error, empty}
+  end;
+tokenize([]) ->
   {error, empty}.
 
-tokenize_continue([$@ | T], Acc, Length, Special) ->
-  tokenize_continue(T, [$@ | Acc], Length + 1, [at | lists:delete(at, Special)]);
-tokenize_continue([$! | T], Acc, Length, Special) ->
-  {[$! | Acc], T, Length + 1, [punctuation | Special]};
-tokenize_continue([$? | T], Acc, Length, Special) ->
-  {[$? | Acc], T, Length + 1, [punctuation | Special]};
-tokenize_continue([H | T], Acc, Length, Special) when ?is_upcase(H); ?is_downcase(H); ?is_digit(H); H =:= $_ ->
-  tokenize_continue(T, [H | Acc], Length + 1, Special);
-tokenize_continue(Rest, Acc, Length, Special) ->
-  {Acc, Rest, Length, Special}.
+tokenize_continue([$@ | T], Acc, Length, Kind, Ascii, _Special) ->
+  tokenize_continue(T, [$@ | Acc], Length + 1, Kind, Ascii, [at]);
+tokenize_continue([H | T], Acc, Length, Kind, Ascii, Special) when H =:= $!; H =:= $? ->
+  finish_identifier(T, [H | Acc], Length + 1, Kind, Ascii, [punctuation | Special]);
+tokenize_continue([H | T] = Rest, Acc, Length, Kind, Ascii, Special) ->
+  case unicode:is_id_continue(H) of
+    true -> tokenize_continue(T, [H | Acc], Length + 1, Kind, Ascii andalso H < 128, Special);
+    false -> finish_identifier(Rest, Acc, Length, Kind, Ascii, Special)
+  end;
+tokenize_continue([], Acc, Length, Kind, Ascii, Special) ->
+  finish_identifier([], Acc, Length, Kind, Ascii, Special).
+
+finish_identifier(Rest, Acc, Length, Kind, true, Special) ->
+  {Kind, lists:reverse(Acc), Rest, Length, true, Special};
+finish_identifier(Rest, Acc, Length, Kind, false, Special) ->
+  Chars = lists:reverse(Acc),
+  case unicode:characters_to_nfc_list(Chars) of
+    Chars -> {Kind, Chars, Rest, Length, false, Special};
+    NFC -> {Kind, NFC, Rest, Length, false, [nfc | Special]}
+  end.
 
 tokenize_identifier(String, Line, Column, Scope, MaybeKeyword) ->
-  case (Scope#elixir_tokenizer.identifier_tokenizer):tokenize(String) of
+  case tokenize(String) of
     {Kind, Acc, Rest, Length, Ascii, Special} ->
       Keyword = MaybeKeyword andalso maybe_keyword(Rest),
 
@@ -1442,76 +1449,14 @@ tokenize_identifier(String, Line, Column, Scope, MaybeKeyword) ->
           Error
       end;
 
-    {error, {mixed_script, Wrong, {Prefix, Suffix}}} ->
-      WrongColumn = Column + length(Wrong) - 1,
-      case suggest_simpler_unexpected_token_in_error(Wrong, Line, WrongColumn, Scope) of
-        no_suggestion ->
-          %% we append a pointer to more info if we aren't appending a suggestion
-          MoreInfo = "\nSee https://elixir.hexdocs.pm/unicode-syntax.html for more information.",
-          {error, {?LOC(Line, Column), {Prefix, Suffix ++ MoreInfo}, Wrong}};
-
-        {_, {Location, _, SuggestionMessage}} = _SuggestionError ->
-          {error, {Location, {Prefix, Suffix ++ SuggestionMessage}, Wrong}}
-      end;
-
-    {error, {unexpected_token, Wrong}} ->
-      WrongColumn = Column + length(Wrong) - 1,
-      case suggest_simpler_unexpected_token_in_error(Wrong, Line, WrongColumn, Scope) of
-        no_suggestion ->
-          [T | _] = lists:reverse(Wrong),
-          case suggest_simpler_unexpected_token_in_error([T], Line, WrongColumn, Scope) of
-            no_suggestion -> {unexpected_token, length(Wrong)};
-            SuggestionError -> SuggestionError
-          end;
-
-        SuggestionError ->
-          SuggestionError
-      end;
-
     {error, empty} ->
       empty
   end.
-
-%% heuristic: try nfkc; try confusability skeleton; try calling this again w/just failed codepoint
-suggest_simpler_unexpected_token_in_error(Wrong, Line, WrongColumn, Scope) ->
-  NFKC = unicode:characters_to_nfkc_list(Wrong),
-  case (Scope#elixir_tokenizer.identifier_tokenizer):tokenize(NFKC) of
-    {error, _Reason} ->
-       ConfusableSkeleton = 'Elixir.String.Tokenizer.Security':confusable_skeleton(Wrong),
-       case (Scope#elixir_tokenizer.identifier_tokenizer):tokenize(ConfusableSkeleton) of
-         {_, Simpler, _, _, _, _} when Simpler =/= Wrong ->
-           Message = suggest_change("Codepoint failed identifier tokenization, but a simpler form was found.",
-                                    Wrong,
-                                    "You could write the above in a similar way that is accepted by Elixir:",
-                                    Simpler,
-                                    "See https://elixir.hexdocs.pm/unicode-syntax.html for more information."),
-           {error, {?LOC(Line, WrongColumn), "unexpected token: ", Message}};
-         _other ->
-           no_suggestion
-       end;
-    {_, _NFKC, _, _, _, _} ->
-      Message = suggest_change("Elixir expects unquoted Unicode atoms, variables, and calls to use allowed codepoints and to be in NFC form.",
-                               Wrong,
-                               "You could write the above in a compatible format that is accepted by Elixir:",
-                               NFKC,
-                               "See https://elixir.hexdocs.pm/unicode-syntax.html for more information."),
-          {error, {?LOC(Line, WrongColumn), "unexpected token: ", Message}}
-    end.
-
-suggest_change(Intro, WrongForm, Hint, HintedForm, Ending) ->
-  WrongCodepoints = list_to_codepoint_hex(WrongForm),
-  HintedCodepoints = list_to_codepoint_hex(HintedForm),
-  io_lib:format("~ts\n\nGot:\n\n    \"~ts\" (code points~ts)\n\n"
-                "Hint: ~ts\n\n    \"~ts\" (code points~ts)\n\n~ts",
-                [Intro, WrongForm, WrongCodepoints, Hint, HintedForm, HintedCodepoints, Ending]).
 
 maybe_keyword([]) -> true;
 maybe_keyword([$:, $: | _]) -> true;
 maybe_keyword([$: | _]) -> false;
 maybe_keyword(_) -> true.
-
-list_to_codepoint_hex(List) ->
-  [io_lib:format(" 0x~5.16.0B", [Codepoint]) || Codepoint <- List].
 
 tokenize_alias(Rest, Line, Column, Unencoded, Atom, Length, Ascii, Special, Scope, Tokens) ->
   if
@@ -1938,14 +1883,6 @@ maybe_warn_for_ambiguous_bang_before_equals(_Kind, _Atom, _Rest, _Line, _Column,
 
 prepend_warning(Line, Column, Msg, #elixir_tokenizer{warnings=Warnings} = Scope) ->
   Scope#elixir_tokenizer{warnings = [{{Line, Column}, Msg} | Warnings]}.
-
-track_ascii(true, Scope) -> Scope;
-track_ascii(false, Scope) -> Scope#elixir_tokenizer{ascii_identifiers_only=false}.
-
-maybe_unicode_lint_warnings(_Ascii=false, Tokens, Warnings) ->
-  'Elixir.String.Tokenizer.Security':unicode_lint_warnings(lists:reverse(Tokens)) ++ Warnings;
-maybe_unicode_lint_warnings(_Ascii=true, _Tokens, Warnings) ->
-  Warnings.
 
 error(Reason, Rest, #elixir_tokenizer{warnings=Warnings}, Tokens) ->
   {error, Reason, Rest, Warnings, Tokens}.

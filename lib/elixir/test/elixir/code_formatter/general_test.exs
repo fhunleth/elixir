@@ -20,8 +20,8 @@ defmodule Code.Formatter.GeneralTest do
       assert_format "ç", "ç"
     end
 
-    test "with custom normalizations" do
-      assert_format "µs", "μs"
+    test "keeps compatibility characters" do
+      assert_same "µs"
     end
   end
 

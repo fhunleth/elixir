@@ -38,10 +38,11 @@ defmodule StringTest do
     assert String.split(" foo bar ") == ["foo", "bar"]
     assert String.split("foo\t\n\v\f\r\sbar\n") == ["foo", "bar"]
     assert String.split("foo" <> <<194, 133>> <> "bar") == ["foo", "bar"]
+    assert String.split("foo\r\nbar\u2028baz") == ["foo", "bar", "baz"]
     # information separators are not considered whitespace
     assert String.split("foo\u001Fbar") == ["foo\u001Fbar"]
     # no-break space is excluded
-    assert String.split("foo\00A0bar") == ["foo\00A0bar"]
+    assert String.split("foo\u00A0bar") == ["foo\u00A0bar"]
     assert String.split("foo\u202Fbar") == ["foo\u202Fbar"]
 
     assert String.split("a,b,c", ",") == ["a", "b", "c"]
@@ -201,11 +202,6 @@ defmodule StringTest do
     assert String.upcase("olá", :ascii) == "OLá"
   end
 
-  test "upcase/1 with turkic" do
-    assert String.upcase("ıi", :turkic) == "Iİ"
-    assert String.upcase("Iİ", :turkic) == "Iİ"
-  end
-
   test "downcase/1" do
     assert String.downcase("123 ABcD 456 EfG HIJ ( %$#) KL MNOP @ QRST = -_ UVWXYZ") ==
              "123 abcd 456 efg hij ( %$#) kl mnop @ qrst = -_ uvwxyz"
@@ -220,36 +216,31 @@ defmodule StringTest do
     assert String.downcase("áüÈß") == "áüèß"
   end
 
+  test "casing with an incomplete UTF-8 prefix" do
+    assert_raise ArgumentError, fn -> String.upcase(<<0xC9, ?f, ?f>>) end
+    assert_raise ArgumentError, fn -> String.downcase(<<0xD2, ?L, ?L>>) end
+    assert String.upcase(<<0xC9, ?f, ?f>>, :ascii) == <<0xC9, ?F, ?F>>
+    assert String.downcase(<<0xD2, ?L, ?L>>, :ascii) == <<0xD2, ?l, ?l>>
+  end
+
+  test "casing uses the runtime's Unicode data" do
+    assert String.upcase(<<0x277::utf8>>) == :string.uppercase(<<0x277::utf8>>)
+    assert String.downcase(<<0xA7DD::utf8>>) == :string.lowercase(<<0xA7DD::utf8>>)
+  end
+
   test "downcase/1 with greek final sigma" do
     assert String.downcase("Σ") == "σ"
     assert String.downcase("ΣΣ") == "σσ"
     assert String.downcase("Σ ΣΣ") == "σ σσ"
     assert String.downcase("ΜΕΣ'ΑΠΟ") == "μεσ'απο"
     assert String.downcase("ΑΣ'ΤΟΥΣ") == "ασ'τουσ"
-
-    assert String.downcase("Σ", :greek) == "σ"
-    assert String.downcase("Σ ΣΣ", :greek) == "σ σς"
-    assert String.downcase("Σ ΣΑΣ Σ", :greek) == "σ σας σ"
-    assert String.downcase("ΜΕΣ'ΑΠΟ", :greek) == "μεσ'απο"
-    assert String.downcase("ΑΣ'ΤΟΥΣ", :greek) == "ασ'τους"
-    assert String.downcase("AΣ", :greek) == "aς"
-    assert String.downcase("AΣA", :greek) == "aσa"
-    assert String.downcase("A'Σ", :greek) == "a'ς"
-    assert String.downcase("İΣ", :greek) == "i̇ς"
-    assert String.downcase("ⅠΣ", :greek) == "ⅰς"
   end
 
   test "downcase/1 with ascii" do
     assert String.downcase("OLÁ", :ascii) == "olÁ"
   end
 
-  test "downcase/1 with turkic" do
-    assert String.downcase("Iİ", :turkic) == "ıi"
-    assert String.downcase("İ", :turkic) == "i"
-
-    assert String.downcase("ıi", :turkic) == "ıi"
-    assert String.downcase("i", :turkic) == "i"
-
+  test "downcase/1 with dotted I" do
     assert String.downcase("İ") == "i̇"
   end
 
@@ -273,20 +264,6 @@ defmodule StringTest do
     assert String.capitalize("ABC", :ascii) == "Abc"
     assert String.capitalize("àáâ", :ascii) == "àáâ"
     assert String.capitalize("aáA", :ascii) == "Aáa"
-
-    assert String.capitalize("iii", :turkic) == "İii"
-    assert String.capitalize("ııı", :turkic) == "Iıı"
-    assert String.capitalize("İii", :turkic) == "İii"
-    assert String.capitalize("Iıı", :turkic) == "Iıı"
-
-    assert String.capitalize("AΣ", :greek) == "Aς"
-    assert String.capitalize("iΣ", :greek) == "Iς"
-    assert String.capitalize("1Σ", :greek) == "1σ"
-
-    assert String.capitalize(<<138, ?B, ?C>>) == <<138, ?b, ?c>>
-
-    assert String.capitalize(<<225, 158, 128, 225, 158, 185, 225>>) ==
-             <<225, 158, 128, 225, 158, 185, 225>>
   end
 
   test "replace_leading/3" do
@@ -341,16 +318,13 @@ defmodule StringTest do
 
   test "trim/1,2" do
     assert String.trim("") == ""
-    assert String.trim("  abc ") == "abc"
+    assert String.trim("  abc\u00A0") == "abc\u00A0"
     assert String.trim("a  abc  a\n\n") == "a  abc  a"
     assert String.trim("a  abc  a\t\n\v\f\r\s") == "a  abc  a"
 
     assert String.trim("___  abc  ___", "_") == "  abc  "
     assert String.trim("猫猫猫cat猫猫猫", "猫猫") == "猫cat猫"
-    # no-break space
-    assert String.trim("\u00A0a  abc  a\u00A0") == "a  abc  a"
-    # whitespace defined as a range
-    assert String.trim("\u2008a  abc  a\u2005") == "a  abc  a"
+    assert String.trim("\u2028a  abc  a\u2029") == "a  abc  a"
   end
 
   test "trim_leading/1,2" do
@@ -363,7 +337,7 @@ defmodule StringTest do
     # information separators are not whitespace
     assert String.trim_leading("\u001F a  abc  a") == "\u001F a  abc  a"
     # no-break space
-    assert String.trim_leading("\u00A0 a  abc  a") == "a  abc  a"
+    assert String.trim_leading("\u00A0 a  abc  a") == "\u00A0 a  abc  a"
 
     assert String.trim_leading("aa aaa", "aaa") == "aa aaa"
     assert String.trim_leading("aaa aaa", "aa") == "a aaa"
@@ -390,7 +364,7 @@ defmodule StringTest do
     # information separators are not whitespace
     assert String.trim_trailing("a  abc  a \u001F") == "a  abc  a \u001F"
     # no-break space
-    assert String.trim_trailing("a  abc  a \u00A0") == "a  abc  a"
+    assert String.trim_trailing("a  abc  a \u00A0") == "a  abc  a \u00A0"
 
     assert String.trim_trailing("aaa aa", "aaa") == "aaa aa"
     assert String.trim_trailing("aaa aaa", "aa") == "aaa a"

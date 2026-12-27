@@ -26,15 +26,6 @@ defmodule Kernel.WarningTest do
     assert_messages_match(messages, captured)
   end
 
-  defp assert_warn_quoted(messages, source) do
-    captured =
-      capture_err(fn ->
-        Code.string_to_quoted!(source, columns: true)
-      end)
-
-    assert_messages_match(messages, captured)
-  end
-
   defp assert_warn_compile(messages, source) do
     captured =
       capture_err(fn ->
@@ -67,7 +58,7 @@ defmodule Kernel.WarningTest do
 
   test "warnings from macro" do
     assert_warn_eval(
-      ["demo:64\n", "key :dup will be overridden in map\n"],
+      ["demo:55\n", "key :dup will be overridden in map\n"],
       """
       import Kernel.WarningTest
       will_warn()
@@ -126,72 +117,8 @@ defmodule Kernel.WarningTest do
     assert {:error, _} = Code.string_to_quoted(~s[:"foobar" do])
   end
 
-  describe "unicode identifier security" do
-    test "warns on confusables" do
-      assert_warn_quoted(
-        ["nofile:1:6", "confusable identifier: 'a' looks like 'а' on line 1"],
-        "а=1; a=1"
-      )
-
-      assert_warn_quoted(
-        ["nofile:1:12", "confusable identifier: 'a' looks like 'а' on line 1"],
-        "[{:а, 1}, {:a, 1}]"
-      )
-
-      assert_warn_quoted(
-        ["nofile:1:8", "confusable identifier: 'a' looks like 'а' on line 1"],
-        "[а: 1, a: 1]"
-      )
-
-      assert_warn_quoted(
-        ["nofile:1:18", "confusable identifier: 'a' looks like 'а' on line 1"],
-        "quote do: [а(1), a(1)]"
-      )
-
-      assert_warn_quoted(
-        ["nofile:1:6", "confusable identifier: 'カ' looks like '力' on line 1"],
-        "力=1; カ=1"
-      )
-
-      # by convention, doesn't warn on ascii-only confusables
-      assert capture_eval("x0 = xO = 1") == ""
-      assert capture_eval("l1 = ll = 1") == ""
-
-      # works with a custom atom encoder
-      assert capture_err(fn ->
-               Code.string_to_quoted("[{:а, 1}, {:a, 1}]",
-                 static_atoms_encoder: fn token, _ -> {:ok, {:wrapped, token}} end
-               )
-             end) =~
-               "confusable identifier: 'a' looks like 'а' on line 1"
-    end
-
-    test "warns on LTR-confusables" do
-      # warning outputs in byte order (vs bidi algo display order, uax9), mentions presence of rtl
-      assert_warn_quoted(
-        ["nofile:1:9", "'_1א' looks like '_א1'", "right-to-left characters"],
-        "_א1 and _1א"
-      )
-
-      assert_warn_quoted(
-        [
-          "'a_1א' includes right-to-left characters",
-          "\\u0061 a ltr",
-          "\\u005F _ neutral",
-          "\\u0031 1 weak_number",
-          "\\u05D0 א rtl",
-          "'a_א1' includes right-to-left characters:",
-          "\\u0061 a ltr",
-          "\\u005F _ neutral",
-          "\\u05D0 א rtl",
-          "\\u0031 1 weak_number"
-        ],
-        "a_א1 or a_1א"
-      )
-
-      assert_warn_quoted(["'a_12א' looks like 'a_א12'"], "a_א12 or a_12א")
-      assert_warn_quoted(["'x_۱۲بج' looks like 'x_بج۱۲'"], "x_بج۱۲ or x_۱۲بج")
-    end
+  test "does not warn on confusable identifiers" do
+    assert capture_err(fn -> Code.string_to_quoted!("а = 1; a = 2") end) == ""
   end
 
   test "operators formed by many of the same character followed by that character" do

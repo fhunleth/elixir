@@ -2730,16 +2730,14 @@ defmodule Macro do
   defp classify_binary(_binary, atom), do: classify_with_tokenizer(atom)
 
   defp classify_with_tokenizer(atom) do
-    case :elixir_config.identifier_tokenizer().tokenize(Atom.to_charlist(atom)) do
+    case :elixir_tokenizer.tokenize(Atom.to_charlist(atom)) do
       {kind, _acc, [], _, _, special} ->
         cond do
           kind != :identifier or :lists.member(:at, special) ->
             :not_callable
 
-          # identifier_tokenizer used to return errors for non-nfc, but
-          # now it nfc-normalizes everything. However, lack of nfc is
-          # still a good reason to quote an atom when printing.
-          :lists.member(:nfkc, special) ->
+          # Quote non-NFC atoms so parsing does not change their spelling.
+          :lists.member(:nfc, special) ->
             :other
 
           true ->

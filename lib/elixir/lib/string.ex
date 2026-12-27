@@ -21,8 +21,7 @@ defmodule String do
       iex> "hello" <> " " <> "world"
       "hello world"
 
-  The functions in this module act according to
-  [The Unicode Standard, Version 18.0.0](https://www.unicode.org/versions/Unicode18.0.0/).
+  Unicode operations in this module use the Unicode data supplied by Erlang/OTP.
 
   ## Interpolation
 
@@ -307,8 +306,6 @@ defmodule String do
 
   @type replace_opts :: [global: boolean()]
 
-  @conditional_mappings [:greek, :turkic]
-
   # Checks one Unicode code point decoded by ::utf8, including printable control characters.
   defguardp is_printable_codepoint(codepoint)
             when codepoint in 0x20..0x7F or
@@ -373,8 +370,8 @@ defmodule String do
   Divides a string into substrings at each Unicode whitespace
   occurrence with leading and trailing whitespace ignored.
 
-  Groups of whitespace are treated as a single occurrence.
-  Divisions do not occur on non-breaking whitespace.
+  Splits on Erlang's Unicode pattern whitespace, the same separators used by
+  `trim/1`. Groups of separators are treated as a single occurrence.
 
   ## Examples
 
@@ -397,7 +394,9 @@ defmodule String do
 
   """
   @spec split(t) :: [t]
-  defdelegate split(binary), to: String.Break
+  def split(string) when is_binary(string) do
+    :string.lexemes(string, :unicode_util.pattern_whitespace())
+  end
 
   @doc ~S"""
   Divides a string into parts based on a pattern.
@@ -909,10 +908,8 @@ defmodule String do
   @doc """
   Converts all characters in the given string to uppercase according to `mode`.
 
-  `mode` may be `:default`, `:ascii`, `:greek` or `:turkic`. The `:default` mode considers
-  all non-conditional transformations outlined in the Unicode standard. `:ascii`
-  uppercases only the letters a to z. `:greek` includes the context sensitive
-  mappings found in Greek. `:turkic` properly handles the letter i with the dotless variant.
+  The `:default` mode uses Erlang's `:string.uppercase/1` and requires valid UTF-8.
+  The `:ascii` mode uppercases only the bytes corresponding to the letters a to z.
 
   ## Examples
 
@@ -932,58 +929,30 @@ defmodule String do
       iex> String.upcase("olá", :ascii)
       "OLá"
 
-  And `:turkic` properly handles the letter i with the dotless variant:
-
-      iex> String.upcase("ıi")
-      "II"
-
-      iex> String.upcase("ıi", :turkic)
-      "Iİ"
-
   Also see `downcase/2` and `capitalize/2` for other conversions.
   """
-  @spec upcase(t, :default | :ascii | :greek | :turkic) :: t
+  @spec upcase(t, :default | :ascii) :: t
   def upcase(string, mode \\ :default)
 
-  def upcase("", _mode) do
-    ""
+  def upcase(string, :ascii) when is_binary(string) do
+    ascii_case(string, ?a, ?z, -32)
   end
 
   def upcase(string, :default) when is_binary(string) do
-    String.Unicode.upcase(string, [], :default)
+    :string.uppercase(string)
   end
 
-  def upcase(string, :ascii) when is_binary(string) do
-    upcase_ascii(string, string, 0)
+  defp ascii_case(string, first, last, offset) do
+    for <<byte <- string>>, into: <<>> do
+      if byte >= first and byte <= last, do: <<byte + offset>>, else: <<byte>>
+    end
   end
-
-  def upcase(string, mode) when is_binary(string) and mode in @conditional_mappings do
-    String.Unicode.upcase(string, [], mode)
-  end
-
-  defp upcase_ascii(<<char, rest::bits>>, original, skip) when char >= ?a and char <= ?z do
-    prefix = binary_part(original, 0, skip)
-    upcase_ascii(rest, <<prefix::binary, char - 32>>)
-  end
-
-  defp upcase_ascii(<<_char, rest::bits>>, original, skip),
-    do: upcase_ascii(rest, original, skip + 1)
-
-  defp upcase_ascii(<<>>, original, _skip), do: original
-
-  defp upcase_ascii(<<char, rest::bits>>, acc) when char >= ?a and char <= ?z,
-    do: upcase_ascii(rest, <<acc::binary, char - 32>>)
-
-  defp upcase_ascii(<<char, rest::bits>>, acc), do: upcase_ascii(rest, <<acc::binary, char>>)
-  defp upcase_ascii(<<>>, acc), do: acc
 
   @doc """
   Converts all characters in the given string to lowercase according to `mode`.
 
-  `mode` may be `:default`, `:ascii`, `:greek` or `:turkic`. The `:default` mode considers
-  all non-conditional transformations outlined in the Unicode standard. `:ascii`
-  lowercases only the letters A to Z. `:greek` includes the context sensitive
-  mappings found in Greek. `:turkic` properly handles the letter i with the dotless variant.
+  The `:default` mode uses Erlang's `:string.lowercase/1` and requires valid UTF-8.
+  The `:ascii` mode lowercases only the bytes corresponding to the letters A to Z.
 
   Also see `upcase/2` and `capitalize/2` for other conversions.
 
@@ -1005,71 +974,25 @@ defmodule String do
       iex> String.downcase("OLÁ", :ascii)
       "olÁ"
 
-  The `:greek` mode properly handles the context sensitive sigma in Greek:
-
-      iex> String.downcase("ΣΣ")
-      "σσ"
-
-      iex> String.downcase("ΣΣ", :greek)
-      "σς"
-
-  And `:turkic` properly handles the letter i with the dotless variant:
-
-      iex> String.downcase("Iİ")
-      "ii̇"
-
-      iex> String.downcase("Iİ", :turkic)
-      "ıi"
-
   """
-  @spec downcase(t, :default | :ascii | :greek | :turkic) :: t
+  @spec downcase(t, :default | :ascii) :: t
   def downcase(string, mode \\ :default)
 
-  def downcase("", _mode) do
-    ""
+  def downcase(string, :ascii) when is_binary(string) do
+    ascii_case(string, ?A, ?Z, 32)
   end
 
   def downcase(string, :default) when is_binary(string) do
-    String.Unicode.downcase(string, [], :default)
+    :string.lowercase(string)
   end
-
-  def downcase(string, :ascii) when is_binary(string) do
-    downcase_ascii(string, string, 0)
-  end
-
-  def downcase(string, :greek) when is_binary(string) do
-    String.Unicode.downcase_greek(string, [])
-  end
-
-  def downcase(string, mode) when is_binary(string) and mode in @conditional_mappings do
-    String.Unicode.downcase(string, [], mode)
-  end
-
-  defp downcase_ascii(<<char, rest::bits>>, original, skip) when char >= ?A and char <= ?Z do
-    prefix = binary_part(original, 0, skip)
-    downcase_ascii(rest, <<prefix::binary, char + 32>>)
-  end
-
-  defp downcase_ascii(<<_char, rest::bits>>, original, skip),
-    do: downcase_ascii(rest, original, skip + 1)
-
-  defp downcase_ascii(<<>>, original, _skip), do: original
-
-  defp downcase_ascii(<<char, rest::bits>>, acc) when char >= ?A and char <= ?Z,
-    do: downcase_ascii(rest, <<acc::binary, char + 32>>)
-
-  defp downcase_ascii(<<char, rest::bits>>, acc), do: downcase_ascii(rest, <<acc::binary, char>>)
-  defp downcase_ascii(<<>>, acc), do: acc
 
   @doc """
   Converts the first character in the given string to
   uppercase and the remainder to lowercase according to `mode`.
 
-  `mode` may be `:default`, `:ascii`, `:greek` or `:turkic`. The `:default` mode
-  considers all non-conditional transformations outlined in the Unicode standard.
-  `:ascii` capitalizes only the letters A to Z. `:greek` includes the context
-  sensitive mappings found in Greek. `:turkic` properly handles the letter `i`
-  with the dotless variant.
+  The `:default` mode uses Erlang's titlecase and lowercase mappings and
+  requires valid UTF-8. The `:ascii` mode changes only the bytes corresponding
+  to ASCII letters.
 
   Also see `upcase/2` and `capitalize/2` for other conversions. If you want
   a variation of this function that does not lowercase the rest of string,
@@ -1088,7 +1011,7 @@ defmodule String do
       "Olá"
 
   """
-  @spec capitalize(t, :default | :ascii | :greek | :turkic) :: t
+  @spec capitalize(t, :default | :ascii) :: t
   def capitalize(string, mode \\ :default)
 
   def capitalize(<<char, rest::binary>>, :ascii) do
@@ -1096,47 +1019,16 @@ defmodule String do
     <<char>> <> downcase(rest, :ascii)
   end
 
-  @letter_I <<0x0049::utf8>>
-  @letter_i <<0x0069::utf8>>
-  @letter_I_dot_above <<0x0130::utf8>>
+  def capitalize("", mode) when mode in [:default, :ascii], do: ""
 
-  def capitalize(<<@letter_i, right::binary>>, mode) do
-    capitalized = if mode == :turkic, do: @letter_I_dot_above, else: @letter_I
-    capitalized <> downcase_after_capitalize(right, mode, ?i)
-  end
-
-  def capitalize(string, mode) when is_binary(string) do
-    case :unicode_util.gc(string) do
-      [gc] ->
-        grapheme_to_binary(:string.titlecase([gc]))
-
-      [gc, rest] ->
-        grapheme_to_binary(:string.titlecase([gc])) <>
-          downcase_after_capitalize(rest, mode, gc)
-
-      [gc | rest] ->
-        grapheme_to_binary(:string.titlecase([gc])) <>
-          downcase_after_capitalize(rest, mode, gc)
-
-      [] ->
-        ""
-
-      {:error, <<byte, rest::bits>>} ->
-        <<byte>> <> downcase(rest, mode)
-    end
-  end
-
-  defp downcase_after_capitalize(rest, :greek, gc) do
-    String.Unicode.downcase_greek(rest, [], grapheme_to_binary(gc))
-  end
-
-  defp downcase_after_capitalize(rest, mode, _gc) do
-    downcase(rest, mode)
+  def capitalize(string, :default) when is_binary(string) do
+    {first, rest} = next_grapheme(string)
+    :string.titlecase(first) <> :string.lowercase(rest)
   end
 
   @doc false
   @deprecated "Use String.trim_trailing/1 instead"
-  defdelegate rstrip(binary), to: String.Break, as: :trim_trailing
+  def rstrip(binary), do: trim_trailing(binary)
 
   @doc false
   @deprecated "Use String.trim_trailing/2 with a binary as second argument instead"
@@ -1344,7 +1236,7 @@ defmodule String do
 
   @doc false
   @deprecated "Use String.trim_leading/1 instead"
-  defdelegate lstrip(binary), to: String.Break, as: :trim_leading
+  def lstrip(binary), do: trim_leading(binary)
 
   @doc false
   @deprecated "Use String.trim_leading/2 with a binary as second argument instead"
@@ -1365,8 +1257,7 @@ defmodule String do
   end
 
   @doc ~S"""
-  Returns a string where all leading Unicode whitespaces
-  have been removed.
+  Removes leading Unicode pattern whitespace using Erlang's `:string.trim/2`.
 
   ## Examples
 
@@ -1375,7 +1266,7 @@ defmodule String do
 
   """
   @spec trim_leading(t) :: t
-  defdelegate trim_leading(string), to: String.Break
+  def trim_leading(string) when is_binary(string), do: :string.trim(string, :leading)
 
   @doc """
   Returns a string where all leading `to_trim` characters have been removed.
@@ -1396,8 +1287,7 @@ defmodule String do
   end
 
   @doc ~S"""
-  Returns a string where all trailing Unicode whitespaces
-  have been removed.
+  Removes trailing Unicode pattern whitespace using Erlang's `:string.trim/2`.
 
   ## Examples
 
@@ -1406,7 +1296,7 @@ defmodule String do
 
   """
   @spec trim_trailing(t) :: t
-  defdelegate trim_trailing(string), to: String.Break
+  def trim_trailing(string) when is_binary(string), do: :string.trim(string, :trailing)
 
   @doc """
   Returns a string where all trailing `to_trim` characters have been removed.
@@ -1427,8 +1317,8 @@ defmodule String do
   end
 
   @doc ~S"""
-  Returns a string where all leading and trailing Unicode whitespaces
-  have been removed.
+  Removes leading and trailing Unicode pattern whitespace using Erlang's
+  `:string.trim/1`.
 
   ## Examples
 
@@ -1437,11 +1327,7 @@ defmodule String do
 
   """
   @spec trim(t) :: t
-  def trim(string) when is_binary(string) do
-    string
-    |> trim_leading()
-    |> trim_trailing()
-  end
+  def trim(string) when is_binary(string), do: :string.trim(string)
 
   @doc """
   Returns a string where all leading and trailing `to_trim` characters have been

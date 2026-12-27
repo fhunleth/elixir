@@ -81,8 +81,6 @@
   existing_atoms_only=false,
   static_atoms_encoder=nil,
   preserve_comments=nil,
-  identifier_tokenizer=elixir_tokenizer,
-  ascii_identifiers_only=true,
   indentation=0,
   max_integer_bytes=system_limit,
   column=1,

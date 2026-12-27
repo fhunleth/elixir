@@ -265,14 +265,9 @@ defmodule Kernel.ParserTest do
       assert Code.eval_string("ç = 1; ç") == {1, [ç: 1]}
     end
 
-    test "elixir's additional normalization is performed" do
-      # Common micro => Greek mu. See code formatter test too.
-      assert Code.eval_string("µs = 1; μs") == {1, [{:μs, 1}]}
-
-      # commented out: math symbols capability in elixir
-      # normalizations, to ensure that we *can* handle codepoints
-      # that are Common-script and non-ASCII
-      # assert Code.eval_string("_ℕ𝕩 = 1") == {1, [{:"_ℕ𝕩", 1}]}
+    test "compatibility characters keep their spelling" do
+      assert {:µs, _, nil} = Code.string_to_quoted!("µs")
+      assert {:μs, _, nil} = Code.string_to_quoted!("μs")
     end
 
     test "handles graphemes inside quoted identifiers" do
@@ -1282,11 +1277,6 @@ defmodule Kernel.ParserTest do
 
     test "invalid token" do
       assert_syntax_error(
-        ["nofile:1:1:", ~s/unexpected token: "#{"\u3164"}" (column 1, code point U+3164)/],
-        ~c"ㅤ = 1"
-      )
-
-      assert_syntax_error(
         ["nofile:1:7:", ~s/unexpected token: "#{"\u200B"}" (column 7, code point U+200B)/],
         ~c"[foo: \u200B]\noops"
       )
@@ -1541,56 +1531,6 @@ defmodule Kernel.ParserTest do
         ]
 
       assert_syntax_error(message, ~c"Foó")
-
-      # token suggestion heuristic:
-      #  "for foO𝚳, NFKC isn't enough because 𝚳 nfkc's to Greek Μ, would be mixed script.
-      #   however the 'confusability skeleton' for that token produces an all-Latin foOM
-      #   and would tokenize -- so suggest that, in case that's what they want"
-      message = [
-        "Codepoint failed identifier tokenization, but a simpler form was found.",
-        "Got:",
-        ~s/"foO𝚳" (code points 0x00066 0x0006F 0x0004F 0x1D6B3)/,
-        "Hint: You could write the above in a similar way that is accepted by Elixir:",
-        ~s/"foOM" (code points 0x00066 0x0006F 0x0004F 0x0004D)/,
-        "See https://elixir.hexdocs.pm/unicode-syntax.html for more information."
-      ]
-
-      assert_syntax_error(message, ~c"foO𝚳")
-
-      # token suggestion heuristic:
-      #  "for fooی𝚳, both NKFC and confusability would result in mixed scripts,
-      #   because the Farsi letter is confusable with a different Arabic letter.
-      #   Well, can't fix it all at once -- let's check for a suggestion just on
-      #   the one codepoint that triggered this, the 𝚳 -- that would at least
-      #   nudge them forwards."
-      message = [
-        "Elixir expects unquoted Unicode atoms, variables, and calls to use allowed codepoints and to be in NFC form.",
-        "Got:",
-        ~s/"𝚳" (code points 0x1D6B3)/,
-        "Hint: You could write the above in a compatible format that is accepted by Elixir:",
-        ~s/"Μ" (code points 0x0039C)/,
-        "See https://elixir.hexdocs.pm/unicode-syntax.html for more information."
-      ]
-
-      assert_syntax_error(message, ~c"fooی𝚳")
-
-      # regression test: ǜ (should not suggest back the wrong character)
-      assert_syntax_error(
-        [
-          "nofile:1:4:",
-          ~s/unexpected token: "ǜ" (column 4, code point U+01DC)/
-        ],
-        [?:, ?f, ?o, ?o, 0x01DC, ?l, ?u, ?l]
-      )
-
-      # and we should not accept its decomposed form either
-      assert_syntax_error(
-        [
-          "nofile:1:6:",
-          ~s/unexpected token: "̀" (column 6, code point U+0300)/
-        ],
-        [?:, ?f, ?o, ?o, ?u, 0x0308, 0x0300, ?l, ?u, ?l]
-      )
     end
 
     test "keyword missing space" do

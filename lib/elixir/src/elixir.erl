@@ -18,7 +18,7 @@
 -define(elixir_eval_env, {elixir, eval_env}).
 -define(cli_elixir_modules, [
   'Elixir.Access', 'Elixir.Application', 'Elixir.Enum', 'Elixir.Kernel', 'Elixir.Kernel.CLI',
-  'Elixir.Keyword', 'Elixir.Macro.Env', 'Elixir.Map', 'Elixir.Regex', 'Elixir.String.Tokenizer',
+  'Elixir.Keyword', 'Elixir.Macro.Env', 'Elixir.Map', 'Elixir.Regex',
   'Elixir.Supervisor', 'Elixir.Supervisor.Default', 'Elixir.System',
   elixir_code_server, elixir_config, elixir_sup, re
 ]).
@@ -71,11 +71,6 @@ start(_Type, _Args) ->
       application:set_env(elixir, ansi_enabled, prim_tty:isatty(stdout) == true)
   end,
 
-  Tokenizer = case code:ensure_loaded('Elixir.String.Tokenizer') of
-    {module, Mod} -> Mod;
-    _ -> elixir_tokenizer
-  end,
-
   URIConfig = [
     {{uri, <<"ftp">>}, 21},
     {{uri, <<"sftp">>}, 22},
@@ -109,7 +104,7 @@ start(_Type, _Args) ->
     | URIConfig
   ],
 
-  elixir_config:static(#{bootstrap => false, identifier_tokenizer => Tokenizer}),
+  elixir_config:static(#{bootstrap => false}),
   Tab = elixir_config:new(Config),
 
   case elixir_sup:start_link() of

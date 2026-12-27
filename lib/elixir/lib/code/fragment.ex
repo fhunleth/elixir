@@ -448,7 +448,7 @@ defmodule Code.Fragment do
   end
 
   defp rest_identifier([?: | rest], count, acc) when rest == [] or hd(rest) != ?: do
-    case String.Tokenizer.tokenize(acc) do
+    case :elixir_tokenizer.tokenize(acc) do
       {_, _, [], _, _, _} -> {:unquoted_atom, acc, count + 1}
       _ -> :none
     end
@@ -471,7 +471,7 @@ defmodule Code.Fragment do
   end
 
   defp tokenize_identifier(rest, count, acc) do
-    case String.Tokenizer.tokenize(acc) do
+    case :elixir_tokenizer.tokenize(acc) do
       # Not actually an atom cause rest is not a :
       {:atom, _, _, _, _, _} ->
         :none

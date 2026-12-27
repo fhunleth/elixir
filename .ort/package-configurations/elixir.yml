@@ -39,13 +39,6 @@ license_finding_curations:
     detected_license: "NONE"
     concluded_license: "Apache-2.0"
 
-  # Unicode
-  - path: "lib/elixir/unicode/*.txt"
-    reason: "NOT_DETECTED"
-    comment: "Apply default license to unicode files"
-    detected_license: "NONE"
-    concluded_license: "LicenseRef-scancode-unicode"
-
   # Wrongly Identified
   - path: "lib/elixir/pages/references/library-guidelines.md"
     reason: "INCORRECT"
