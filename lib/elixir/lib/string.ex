@@ -2350,12 +2350,6 @@ defmodule String do
   @spec length(t) :: non_neg_integer
   def length(string) when is_binary(string), do: length(string, 0)
 
-  defp length(<<byte1, byte2, rest::binary>> = binary, acc)
-       when byte1 <= 127 and byte1 != ?\r and byte2 <= 127 and byte2 != ?\r do
-    skip = skip_length(rest, 1)
-    length(binary_part(binary, skip, byte_size(binary) - skip), acc + skip)
-  end
-
   defp length(gcs, acc) do
     case :unicode_util.gc(gcs) do
       [_ | rest] -> length(rest, acc + 1)
@@ -2363,26 +2357,6 @@ defmodule String do
       {:error, <<_, rest::bits>>} -> length(rest, acc + 1)
     end
   end
-
-  # 56-bit SWAR guard: all 7 bytes are ASCII (< 128) and none is \r (0x0D).
-  # Uses Mycroft's zero-byte detection: XOR with 0x0D and check for zero bytes.
-  defguardp ascii_no_cr_swar?(w)
-            when Bitwise.band(w, 0x80808080808080) == 0 and
-                   Bitwise.band(
-                     Bitwise.bxor(w, 0x0D0D0D0D0D0D0D) - 0x01010101010101,
-                     0x80808080808080
-                   ) == 0
-
-  defp skip_length(<<w::56, b, rest::binary>>, acc)
-       when b <= 127 and b != ?\r and ascii_no_cr_swar?(w),
-       do: skip_length(rest, acc + 8)
-
-  defp skip_length(<<byte, rest::binary>>, acc)
-       when byte <= 127 and byte != ?\r,
-       do: skip_length(rest, acc + 1)
-
-  defp skip_length(_binary, acc),
-    do: acc
 
   @doc """
   Returns the grapheme at the `position` of the given UTF-8 `string`.
@@ -3341,24 +3315,12 @@ defmodule String do
 
   ## Helpers
 
-  @compile {:inline,
-            codepoint_byte_size: 1,
-            grapheme_byte_size: 1,
-            grapheme_to_binary: 1,
-            reverse_characters_to_binary: 1}
-
   defp byte_size_unicode(binary) when is_binary(binary), do: byte_size(binary)
   defp byte_size_unicode([head]), do: byte_size_unicode(head)
   defp byte_size_unicode([head | tail]), do: byte_size_unicode(head) + byte_size_unicode(tail)
 
   defp byte_size_remaining_at(unicode, 0) do
     byte_size_unicode(unicode)
-  end
-
-  defp byte_size_remaining_at(<<byte1, byte2, rest::binary>> = binary, n)
-       when n > 0 and byte1 <= 127 and byte1 != ?\r and byte2 <= 127 and byte2 != ?\r do
-    skip = min(skip_length(rest, 1), n)
-    byte_size_remaining_at(binary_part(binary, skip, byte_size(binary) - skip), n - skip)
   end
 
   defp byte_size_remaining_at(unicode, n) when n > 0 do

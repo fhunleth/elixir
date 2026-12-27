@@ -85,11 +85,9 @@ defmodule Module.Types.Descr do
   defp descr_key?(descr, key), do: is_map_key(descr, key)
 
   def dynamic(), do: %{dynamic: :term}
-  @compile {:inline, none: 0, term: 0, upper_bound: 1}
   def none(), do: @none
   def term(), do: :term
 
-  @compile {:inline, unfold: 1}
   def unfold(:term), do: unfolded_term()
   def unfold({_, _, _} = node), do: unfold(expand_node(node))
   def unfold(other), do: other
@@ -348,7 +346,6 @@ defmodule Module.Types.Descr do
   @doc """
   Returns true if the type has a gradual part.
   """
-  @compile {:inline, gradual?: 1}
   def gradual?(:term), do: false
 
   def gradual?(descr) do
@@ -369,7 +366,6 @@ defmodule Module.Types.Descr do
   It is an optimized version of `bare_intersection(dynamic(), type)`.
   Recursive nodes are unfolded, so the dynamic part is never a node.
   """
-  @compile {:inline, dynamic: 1}
   def dynamic(descr) do
     case descr do
       %{dynamic: dynamic} -> %{dynamic: dynamic}
@@ -378,7 +374,6 @@ defmodule Module.Types.Descr do
     end
   end
 
-  @compile {:inline, pop_dynamic: 1}
   defp pop_dynamic(:term), do: {:term, :term}
 
   defp pop_dynamic(descr) do
@@ -399,7 +394,6 @@ defmodule Module.Types.Descr do
 
   defp split_dynamic(descr), do: {descr, descr, false}
 
-  @compile {:inline, align_gradual: 2}
   defp align_gradual(left, right) do
     left = unfold(left)
     right = unfold(right)
@@ -425,7 +419,6 @@ defmodule Module.Types.Descr do
     bare_union_static(left, right)
   end
 
-  @compile {:inline, bare_union_static: 2}
   defp bare_union_static(left, right) do
     symmetrical_merge(left, right, &bare_union/3)
   end
@@ -449,7 +442,6 @@ defmodule Module.Types.Descr do
     bare_intersection_static(left, right)
   end
 
-  @compile {:inline, bare_intersection_static: 2}
   defp bare_intersection_static(left, right) do
     symmetrical_intersection(left, right, &bare_intersection/3)
   end
@@ -489,7 +481,6 @@ defmodule Module.Types.Descr do
     end
   end
 
-  @compile {:inline, bare_difference_static: 2}
   defp bare_difference_static(left, right) do
     dynamic_difference(left, right, &bare_difference/3)
   end
@@ -3361,7 +3352,6 @@ defmodule Module.Types.Descr do
 
   # Gets the domain type association to a map. Domain values are stored without
   # an optional marker, so no conversion is necessary here.
-  @compile {:inline, map_domain_tag_to_type: 2}
   defp map_domain_tag_to_type(:open, _key), do: term()
   defp map_domain_tag_to_type(:closed, _key), do: none()
 
@@ -5599,21 +5589,6 @@ defmodule Module.Types.Descr do
   # These helpers wrap :orddict operations so the representation
   # can be changed without modifying every call site.
 
-  @compile {:inline,
-            fields_from_reverse_list: 1,
-            fields_from_keys: 2,
-            fields_to_list: 1,
-            fields_fold: 3,
-            fields_keys: 1,
-            fields_store: 3,
-            fields_find: 2,
-            fields_take: 2,
-            fields_get: 3,
-            fields_fetch!: 2,
-            fields_is_key: 2,
-            fields_merge: 3,
-            fields_map: 2}
-
   defp fields_from_reverse_list(list), do: :lists.ukeysort(1, list)
   defp fields_from_keys(keys, value), do: :lists.map(&{&1, value}, :lists.usort(keys))
   defp fields_to_list(fields), do: fields
@@ -6818,7 +6793,6 @@ defmodule Module.Types.Descr do
     bdd_combine_hash(h2, bdd_hash(d)) &&& 0xFFFFFFFF
   end
 
-  @compile {:inline, bdd_combine_hash: 2, bdd_hash: 1}
   defp bdd_combine_hash(acc, x) do
     bxor(acc, x + 0x9E3779B9 + (acc <<< 6) + (acc >>> 2))
   end
@@ -7421,7 +7395,6 @@ defmodule Module.Types.Descr do
     end
   end
 
-  @compile {:inline, bdd_expand: 1, bdd_head: 1}
   defp bdd_expand(bdd_leaf(_, _) = pair), do: bdd_node_new(pair, :bdd_top, :bdd_bot, :bdd_bot)
   defp bdd_expand(bdd), do: bdd
 
@@ -7630,7 +7603,6 @@ defmodule Module.Types.Descr do
     opt_union_static(left, right, seen)
   end
 
-  @compile {:inline, opt_union_static: 3}
   defp opt_union_static(left, right, seen) do
     symmetrical_merge(left, right, &opt_union(&1, &2, &3, seen))
   end
@@ -7659,7 +7631,6 @@ defmodule Module.Types.Descr do
     opt_intersection_static(left, right, seen)
   end
 
-  @compile {:inline, opt_intersection_static: 3}
   defp opt_intersection_static(left, right, seen) do
     symmetrical_intersection(left, right, &opt_intersection(&1, &2, &3, seen))
   end
@@ -7700,7 +7671,6 @@ defmodule Module.Types.Descr do
     end
   end
 
-  @compile {:inline, opt_difference_static: 3}
   defp opt_difference_static(left, right, seen) do
     dynamic_difference(left, right, &opt_difference(&1, &2, &3, seen))
   end
