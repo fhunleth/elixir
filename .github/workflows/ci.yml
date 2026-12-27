@@ -28,12 +28,9 @@ jobs:
         include:
           - otp_version: "29.0"
             deterministic: true
-          - otp_version: "28.4"
+          - otp_version: "29.2.1"
             docs: true
             coverage: true
-          - otp_version: "28.1"
-          - otp_version: "27.3"
-          - otp_version: "27.0"
           - otp_version: master
             development: true
           - otp_version: maint
@@ -116,8 +113,6 @@ jobs:
       matrix:
         otp_version:
           - "29.0"
-          - "28.1"
-          - "27.3"
 
     steps:
       - name: Configure Git

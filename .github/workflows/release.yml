@@ -71,15 +71,9 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - otp: 27
-            otp_version: "27.0"
-
-          - otp: 28
-            otp_version: "28.0"
-            build_docs: true
-
           - otp: 29
             otp_version: "29.0"
+            build_docs: true
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,7 +119,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        otp: [27, 28, 29]
+        otp: [29]
         flavor: [windows, linux]
 
     env:

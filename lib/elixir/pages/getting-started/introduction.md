@@ -16,7 +16,7 @@ Let's get started.
 If you haven't yet installed Elixir, visit our [installation page](https://elixir-lang.org/install.html). Once you are done, you can run `elixir --version` to get the current Elixir version. The requirements for this guide are:
 
   * Elixir 1.18.0 onwards
-  * Erlang/OTP 27 onwards
+  * Erlang/OTP 29 onwards
 
 If you are looking for other resources for learning Elixir, you can also consult the [learning page](https://elixir-lang.org/learning.html) of the official website.
 
@@ -29,7 +29,7 @@ For now, let's start by running `iex` (or `iex.bat` if you are on Windows PowerS
 Open up `iex` and type the following expressions:
 
 ```elixir
-Erlang/OTP 27 [64-bit] [smp:2:2] [...]
+Erlang/OTP 29 [64-bit] [smp:2:2] [...]
 
 Interactive Elixir - press Ctrl+C to exit
 iex(1)> 40 + 2
