@@ -3,8 +3,6 @@
 # SPDX-FileCopyrightText: 2012 Plataformatec
 
 defmodule Base do
-  import Bitwise
-
   @moduledoc """
   This module provides data encoding and decoding functions
   according to [RFC 4648](https://tools.ietf.org/html/rfc4648).
@@ -105,8 +103,6 @@ defmodule Base do
   b32_alphabet = ~c"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
   b32hex_alphabet = ~c"0123456789ABCDEFGHIJKLMNOPQRSTUV"
 
-  to_lower_enc = &Enum.map(&1, fn c -> if c in ?A..?Z, do: c - ?A + ?a, else: c end)
-
   to_mixed_dec =
     &Enum.flat_map(&1, fn {encoding, value} = pair ->
       if encoding in ?A..?Z do
@@ -125,10 +121,6 @@ defmodule Base do
       end
     end)
 
-  to_encode_list = fn alphabet ->
-    for e1 <- alphabet, e2 <- alphabet, do: bsl(e1, 8) + e2
-  end
-
   to_decode_list = fn alphabet ->
     alphabet = Enum.sort(alphabet)
     map = Map.new(alphabet)
@@ -142,128 +134,88 @@ defmodule Base do
           "non-alphabet character found: #{inspect(<<byte>>, binaries: :as_strings)} (byte #{byte})"
   end
 
-  defp maybe_pad(acc, false, _count), do: acc
-  defp maybe_pad(acc, true, 6), do: acc <> "======"
-  defp maybe_pad(acc, true, 4), do: acc <> "===="
-  defp maybe_pad(acc, true, 3), do: acc <> "==="
-  defp maybe_pad(acc, true, 2), do: acc <> "=="
-  defp maybe_pad(acc, true, 1), do: acc <> "="
-
   defp remove_ignored(string, nil), do: string
 
   defp remove_ignored(string, :whitespace) do
     for <<char::8 <- string>>, char not in ~c"\s\t\r\n", into: <<>>, do: <<char::8>>
   end
 
-  # SWAR (SIMD Within A Register) validation for valid16?/2, valid32?/2,
-  # hex_valid32?/2, valid64?/2 and url_valid64?/2.
-  #
-  # Input is checked 7 bytes at a time as a 56-bit big-endian integer `w`, one
-  # byte per 8-bit lane. 56 bits is the largest whole-byte width that fits in a
-  # BEAM small integer (60-bit signed fixnum); at 64 bits `w` or `w + c` would
-  # allocate a bignum and the optimisation would collapse.
-  @swar_mask80 0x80808080808080
-  @swar_fold_case 0x20202020202020
+  defp validate_padded?(string, pad?, block_size, partial_sizes, min, digits) do
+    case :binary.split(string, "=") do
+      [data] ->
+        remainder = rem(byte_size(data), block_size)
 
-  # Each check sets the high bit of an ASCII lane either when its byte is inside
-  # `lo..hi` or when its byte is outside `?0..?9`, `?2..?7`, or `c` (where XOR
-  # maps the valid bytes onto `0..span` so a single addition suffices). Because
-  # each alphabet's ranges are disjoint and include an odd number (1 or 3) of
-  # outside-range checks, XOR-ing all masks sets the high bit iff the byte is
-  # outside every range.
-  ones = 0x01010101010101
+        (remainder == 0 or (pad? == false and remainder in partial_sizes)) and
+          validate_chars?(data, min, digits)
 
-  range_mask = fn
-    x, ?0..?9 ->
-      quote do: bxor(unquote(x), unquote(?0 * ones)) + unquote((0x7F - 9) * ones)
+      [data, suffix] ->
+        remainder = rem(byte_size(data), block_size)
+        size = byte_size(suffix)
 
-    x, ?2..?7 ->
-      quote do: bxor(unquote(x), unquote(?7 * ones)) + unquote((0x7F - 5) * ones)
-
-    x, lo..hi//1 ->
-      quote do:
-              bxor(
-                unquote(x) + unquote((0x80 - lo) * ones),
-                unquote(x) + unquote((0x7F - hi) * ones)
-              )
-
-    x, c ->
-      quote do: bxor(unquote(x), unquote(c * ones)) + unquote(0x7F * ones)
-  end
-
-  for {name, ranges, folded} <- [
-        {:valid_word16upper?, [?A..?F, ?0..?9], []},
-        {:valid_word16lower?, [?a..?f, ?0..?9], []},
-        {:valid_word16mixed?, [?0..?9], [?a..?f]},
-        {:valid_word32upper?, [?A..?Z, ?2..?7], []},
-        {:valid_word32lower?, [?a..?z, ?2..?7], []},
-        {:valid_word32mixed?, [?2..?7], [?a..?z]},
-        {:valid_word32hexupper?, [?A..?V, ?0..?9], []},
-        {:valid_word32hexlower?, [?a..?v, ?0..?9], []},
-        {:valid_word32hexmixed?, [?0..?9], [?a..?v]},
-        {:valid_word64base?, [?/..?9, ?+], [?a..?z]},
-        {:valid_word64url?, [?0..?9, ?-, ?_], [?a..?z]}
-      ] do
-    w = Macro.var(:w, __MODULE__)
-    folded_w = quote do: bor(unquote(w), @swar_fold_case)
-    masks = Enum.map(folded, &range_mask.(folded_w, &1)) ++ Enum.map(ranges, &range_mask.(w, &1))
-    invalid = Enum.reduce(masks, &quote(do: bxor(unquote(&2), unquote(&1))))
-
-    @compile {:inline, [{name, 1}]}
-    defp unquote(name)(unquote(w)) do
-      band(bor(unquote(invalid), unquote(w)), @swar_mask80) == 0
+        remainder in partial_sizes and size + 1 == block_size - remainder and
+          suffix == :binary.copy("=", size) and validate_chars?(data, min, digits)
     end
   end
 
-  # Turns the last 0..6 bytes into a 56-bit word, filled with `?2`, which is
-  # valid in every alphabet.
-  @compile {:inline, tail_word: 1}
-  for byte_count <- 0..6 do
-    bits = byte_count * 8
-    pad = bsl(bsr(ones, bits) * ?2, bits)
-    defp tail_word(<<w::size(unquote(bits))>>), do: bor(w, unquote(pad))
+  defp validate_chars?(data, min, digits), do: invalid_char(data, min, digits) == nil
+
+  defp digit(char, min, digits) do
+    index = char - min
+    if index >= 0 and index < tuple_size(digits), do: elem(digits, index)
   end
 
-  defp tail_word(_), do: 0
+  defp invalid_char(<<char, rest::binary>>, min, digits) do
+    if digit(char, min, digits) == nil, do: char, else: invalid_char(rest, min, digits)
+  end
 
-  # Turn trailing `=` bytes into `?2`, valid in every alphabet. A padding
-  # suffix can start in the word and continue in `rest`; unmatched shapes fail.
-  # Try longer padding suffixes first so every trailing `=` is replaced.
-  for {base, padding_lengths} <- [{32, [6, 4, 3, 1]}, {64, [2, 1]}] do
-    unpad_name = String.to_unsafe_atom("unpad_word#{base}")
-    tail_name = String.to_unsafe_atom("tail_word#{base}")
-    @compile {:inline, [{unpad_name, 1}]}
+  defp invalid_char(<<>>, _min, _digits), do: nil
 
-    defmacrop unquote(tail_name)(rest, allow_padding?) do
-      unpad_name = unquote(unpad_name)
+  defp check_chars!(data, min, digits) do
+    if char = invalid_char(data, min, digits), do: bad_character!(char)
+  end
 
-      quote do
-        w = tail_word(unquote(rest))
-        if unquote(allow_padding?) and band(w, 0xFF) == ?=, do: unquote(unpad_name)(w), else: w
-      end
-    end
+  defp checked_data!(<<>>, _pad?, _block_size, _partial_sizes, _min, _digits), do: <<>>
 
-    for rest_padding <- 0..(hd(padding_lengths) - 1),
-        total_padding <- padding_lengths,
-        word_padding = total_padding - rest_padding,
-        word_padding >= 1 do
-      padding_ones = bsr(ones, 56 - 8 * word_padding)
+  defp checked_data!(string, pad?, block_size, partial_sizes, min, digits) do
+    # Report invalid characters in preceding blocks before incorrect final padding.
+    main_size = div(byte_size(string) - 1, 8) * 8
+    <<main::binary-size(^main_size), tail::binary>> = string
+    check_chars!(main, min, digits)
 
-      {mask, padding, flip} =
-        {padding_ones * 0xFF, padding_ones * ?=, padding_ones * bxor(?=, ?2)}
+    size = byte_size(tail)
+    remainder = rem(size, block_size)
 
-      if rest_padding == 0 do
-        defp unquote(unpad_name)(w) when band(w, unquote(mask)) == unquote(padding),
-          do: bxor(w, unquote(flip))
+    tail_size =
+      cond do
+        remainder == 0 ->
+          suffix = :binary.longest_common_suffix([tail, "======"])
+
+          padding =
+            Enum.find_value(partial_sizes, 0, fn n ->
+              count = block_size - n
+              if count <= suffix, do: count
+            end)
+
+          size - padding
+
+        pad? == false and remainder in partial_sizes ->
+          size
+
+        true ->
+          raise ArgumentError, "incorrect padding"
       end
 
-      defp unquote(unpad_name)(w, unquote(String.duplicate("=", rest_padding)))
-           when band(w, unquote(mask)) == unquote(padding),
-           do: bxor(w, unquote(flip))
-    end
+    check_chars!(binary_part(tail, 0, tail_size), min, digits)
+    binary_part(string, 0, main_size + tail_size)
+  end
 
-    # NUL is outside every alphabet, so a zero word always fails validation.
-    defp unquote(unpad_name)(_, _), do: 0
+  defp decode32!(string, pad?, min, digits) do
+    data = checked_data!(string, pad?, 8, [2, 4, 5, 7], min, digits)
+    size = div(byte_size(data) * 5, 8)
+
+    bits = for <<char <- data>>, into: <<>>, do: <<digit(char, min, digits)::5>>
+    <<decoded::binary-size(^size), _::bits>> = bits
+    decoded
   end
 
   @doc """
@@ -292,60 +244,8 @@ defmodule Base do
   @spec encode16(binary, case: encode_case) :: binary
   def encode16(data, opts \\ []) when is_binary(data) do
     case Keyword.get(opts, :case, :upper) do
-      :upper -> encode16upper(data, "")
-      :lower -> encode16lower(data, "")
-    end
-  end
-
-  for {base, alphabet} <- [upper: b16_alphabet, lower: to_lower_enc.(b16_alphabet)] do
-    name = String.to_unsafe_atom("encode16#{base}")
-    encoded = to_encode_list.(alphabet)
-
-    @compile {:inline, [{name, 1}]}
-    defp unquote(name)(byte) do
-      elem({unquote_splicing(encoded)}, byte)
-    end
-
-    defp unquote(name)(<<c1, c2, c3, c4, c5, c6, c7, c8, rest::binary>>, acc) do
-      unquote(name)(
-        rest,
-        <<
-          acc::binary,
-          unquote(name)(c1)::16,
-          unquote(name)(c2)::16,
-          unquote(name)(c3)::16,
-          unquote(name)(c4)::16,
-          unquote(name)(c5)::16,
-          unquote(name)(c6)::16,
-          unquote(name)(c7)::16,
-          unquote(name)(c8)::16
-        >>
-      )
-    end
-
-    defp unquote(name)(<<c1, c2, c3, c4, rest::binary>>, acc) do
-      unquote(name)(
-        rest,
-        <<
-          acc::binary,
-          unquote(name)(c1)::16,
-          unquote(name)(c2)::16,
-          unquote(name)(c3)::16,
-          unquote(name)(c4)::16
-        >>
-      )
-    end
-
-    defp unquote(name)(<<c1, c2, rest::binary>>, acc) do
-      unquote(name)(rest, <<acc::binary, unquote(name)(c1)::16, unquote(name)(c2)::16>>)
-    end
-
-    defp unquote(name)(<<c1, rest::binary>>, acc) do
-      unquote(name)(rest, <<acc::binary, unquote(name)(c1)::16>>)
-    end
-
-    defp unquote(name)(<<>>, acc) do
-      acc
+      :upper -> :binary.encode_hex(data, :uppercase)
+      :lower -> :binary.encode_hex(data, :lowercase)
     end
   end
 
@@ -418,9 +318,9 @@ defmodule Base do
 
   def decode16!(string, opts) when is_binary(string) and rem(byte_size(string), 2) == 0 do
     case Keyword.get(opts, :case, :upper) do
-      :upper -> decode16upper!(string, "")
-      :lower -> decode16lower!(string, "")
-      :mixed -> decode16mixed!(string, "")
+      :upper -> decode16upper!(string)
+      :lower -> decode16lower!(string)
+      :mixed -> decode16mixed!(string)
     end
   end
 
@@ -437,9 +337,6 @@ defmodule Base do
   >
   > Use this function when you just need to *validate* that a string is
   > valid base 16 data, without actually producing a decoded output string.
-  > This function is both more performant and memory efficient than using
-  > `decode16/2`, checking that the result is `{:ok, ...}`, and then
-  > discarding the decoded binary.
 
   ## Options
 
@@ -481,66 +378,15 @@ defmodule Base do
   for {base, alphabet} <- [upper: upper, lower: to_lower_dec.(upper), mixed: to_mixed_dec.(upper)] do
     decode_name = String.to_unsafe_atom("decode16#{base}!")
     validate_name = String.to_unsafe_atom("validate16#{base}?")
-    valid_word_name = String.to_unsafe_atom("valid_word16#{base}?")
-
     {min, decoded} = to_decode_list.(alphabet)
 
-    defp unquote(validate_name)(<<w::56, rest::binary>>),
-      do: unquote(valid_word_name)(w) and unquote(validate_name)(rest)
-
-    defp unquote(validate_name)(rest) do
-      unquote(valid_word_name)(tail_word(rest))
+    defp unquote(validate_name)(string) do
+      validate_chars?(string, unquote(min), {unquote_splicing(decoded)})
     end
 
-    defp unquote(decode_name)(char) do
-      index = char - unquote(min)
-
-      cond do
-        index not in 0..unquote(length(decoded) - 1) -> bad_character!(char)
-        new_char = elem({unquote_splicing(decoded)}, index) -> new_char
-        true -> bad_character!(char)
-      end
-    end
-
-    defp unquote(decode_name)(<<c1, c2, c3, c4, c5, c6, c7, c8, rest::binary>>, acc) do
-      unquote(decode_name)(
-        rest,
-        <<
-          acc::binary,
-          unquote(decode_name)(c1)::4,
-          unquote(decode_name)(c2)::4,
-          unquote(decode_name)(c3)::4,
-          unquote(decode_name)(c4)::4,
-          unquote(decode_name)(c5)::4,
-          unquote(decode_name)(c6)::4,
-          unquote(decode_name)(c7)::4,
-          unquote(decode_name)(c8)::4
-        >>
-      )
-    end
-
-    defp unquote(decode_name)(<<c1, c2, c3, c4, rest::binary>>, acc) do
-      unquote(decode_name)(
-        rest,
-        <<
-          acc::binary,
-          unquote(decode_name)(c1)::4,
-          unquote(decode_name)(c2)::4,
-          unquote(decode_name)(c3)::4,
-          unquote(decode_name)(c4)::4
-        >>
-      )
-    end
-
-    defp unquote(decode_name)(<<c1::8, c2::8, rest::binary>>, acc) do
-      unquote(decode_name)(
-        rest,
-        <<acc::binary, unquote(decode_name)(c1)::4, unquote(decode_name)(c2)::4>>
-      )
-    end
-
-    defp unquote(decode_name)(<<>>, acc) do
-      acc
+    defp unquote(decode_name)(string) do
+      check_chars!(string, unquote(min), {unquote_splicing(decoded)})
+      :binary.decode_hex(string)
     end
   end
 
@@ -565,7 +411,7 @@ defmodule Base do
   @spec encode64(binary, padding: boolean) :: binary
   def encode64(data, opts \\ []) when is_binary(data) do
     pad? = Keyword.get(opts, :padding, true)
-    encode64base(data, "", pad?)
+    encode64(data, pad?, :standard)
   end
 
   @doc """
@@ -587,81 +433,11 @@ defmodule Base do
   @spec url_encode64(binary, padding: boolean) :: binary
   def url_encode64(data, opts \\ []) when is_binary(data) do
     pad? = Keyword.get(opts, :padding, true)
-    encode64url(data, "", pad?)
+    encode64(data, pad?, :urlsafe)
   end
 
-  for {base, alphabet} <- [base: b64_alphabet, url: b64url_alphabet] do
-    name = String.to_unsafe_atom("encode64#{base}")
-    encoded = to_encode_list.(alphabet)
-
-    @compile {:inline, [{name, 1}]}
-    defp unquote(name)(byte) do
-      elem({unquote_splicing(encoded)}, byte)
-    end
-
-    defp unquote(name)(<<c1::12, c2::12, c3::12, c4::12, rest::binary>>, acc, pad?) do
-      unquote(name)(
-        rest,
-        <<
-          acc::binary,
-          unquote(name)(c1)::16,
-          unquote(name)(c2)::16,
-          unquote(name)(c3)::16,
-          unquote(name)(c4)::16
-        >>,
-        pad?
-      )
-    end
-
-    defp unquote(name)(<<c1::12, c2::12, c3::12, c4::4>>, acc, pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        unquote(name)(c2)::16,
-        unquote(name)(c3)::16,
-        c4 |> bsl(2) |> unquote(name)() |> band(0x00FF)::8
-      >>
-      |> maybe_pad(pad?, 1)
-    end
-
-    defp unquote(name)(<<c1::12, c2::12, c3::8>>, acc, pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        unquote(name)(c2)::16,
-        c3 |> bsl(4) |> unquote(name)()::16
-      >>
-      |> maybe_pad(pad?, 2)
-    end
-
-    defp unquote(name)(<<c1::12, c2::12>>, acc, _pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        unquote(name)(c2)::16
-      >>
-    end
-
-    defp unquote(name)(<<c1::12, c2::4>>, acc, pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        c2 |> bsl(2) |> unquote(name)() |> band(0x00FF)::8
-      >>
-      |> maybe_pad(pad?, 1)
-    end
-
-    defp unquote(name)(<<c1::8>>, acc, pad?) do
-      <<
-        acc::binary,
-        c1 |> bsl(4) |> unquote(name)()::16
-      >>
-      |> maybe_pad(pad?, 2)
-    end
-
-    defp unquote(name)(<<>>, acc, _pad?) do
-      acc
-    end
+  defp encode64(data, pad?, mode) when is_boolean(pad?) or rem(byte_size(data), 3) == 0 do
+    :base64.encode(data, %{mode: mode, padding: pad? == true})
   end
 
   @doc """
@@ -735,9 +511,6 @@ defmodule Base do
   >
   > Use this function when you just need to *validate* that a string is
   > valid base 64 data, without actually producing a decoded output string.
-  > This function is both more performant and memory efficient than using
-  > `decode64/2`, checking that the result is `{:ok, ...}`, and then
-  > discarding the decoded binary.
 
   ## Options
 
@@ -829,9 +602,7 @@ defmodule Base do
   >
   > Use this function when you just need to *validate* that a string is
   > valid (URL-safe) base 64 data, without actually producing a decoded
-  > output string. This function is both more performant and memory efficient
-  > than using `url_decode64/2`, checking that the result is `{:ok, ...}`,
-  > and then discarding the decoded binary.
+  > output string.
 
   ## Options
 
@@ -858,166 +629,18 @@ defmodule Base do
 
   for {base, alphabet} <- [base: b64_alphabet, url: b64url_alphabet] do
     decode_name = String.to_unsafe_atom("decode64#{base}!")
+    mode = if base == :base, do: :standard, else: :urlsafe
 
     validate_name = String.to_unsafe_atom("validate64#{base}?")
-    validate_pad_name = String.to_unsafe_atom("validate_pad64#{base}?")
-    validate_main_name = String.to_unsafe_atom("validate_main64#{base}?")
-    valid_word_name = String.to_unsafe_atom("valid_word64#{base}?")
     {min, decoded} = alphabet |> Enum.with_index() |> to_decode_list.()
 
-    @compile {:inline, [{validate_name, 2}]}
     defp unquote(validate_name)(string, pad?) do
-      # `padding: false` accepts both padded and unpadded input. Only input
-      # lengths divisible by 4 can contain `=`.
-      case byte_size(string) do
-        0 -> true
-        n when band(n, 3) == 0 -> unquote(validate_main_name)(string, true)
-        n when not pad? and band(n, 3) != 1 -> unquote(validate_main_name)(string, false)
-        _ -> false
-      end
+      validate_padded?(string, pad?, 4, [2, 3], unquote(min), {unquote_splicing(decoded)})
     end
-
-    defp unquote(validate_main_name)(<<w1::56, w2::56, rest::binary>>, allow_padding?) do
-      unquote(valid_word_name)(w1) and
-        if unquote(valid_word_name)(w2) do
-          unquote(validate_main_name)(rest, allow_padding?)
-        else
-          allow_padding? and unquote(validate_pad_name)(w2, rest)
-        end
-    end
-
-    defp unquote(validate_main_name)(<<w::56, rest::binary>>, allow_padding?) do
-      if unquote(valid_word_name)(w) do
-        unquote(validate_main_name)(rest, allow_padding?)
-      else
-        allow_padding? and unquote(validate_pad_name)(w, rest)
-      end
-    end
-
-    defp unquote(validate_main_name)(rest, allow_padding?) do
-      unquote(valid_word_name)(tail_word64(rest, allow_padding?))
-    end
-
-    defp unquote(validate_pad_name)(w, rest) do
-      unquote(valid_word_name)(unpad_word64(w, rest))
-    end
-
-    defp unquote(decode_name)(char) do
-      index = char - unquote(min)
-
-      cond do
-        index not in 0..unquote(length(decoded) - 1) -> bad_character!(char)
-        new_char = elem({unquote_splicing(decoded)}, index) -> new_char
-        true -> bad_character!(char)
-      end
-    end
-
-    defp unquote(decode_name)(<<>>, _pad?), do: <<>>
 
     defp unquote(decode_name)(string, pad?) do
-      segs = div(byte_size(string) + 7, 8) - 1
-      <<main::size(^segs)-binary-unit(64), rest::binary>> = string
-
-      main =
-        for <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8, c8::8 <- main>>, into: <<>> do
-          <<
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6,
-            unquote(decode_name)(c5)::6,
-            unquote(decode_name)(c6)::6,
-            unquote(decode_name)(c7)::6,
-            unquote(decode_name)(c8)::6
-          >>
-        end
-
-      case rest do
-        <<c1::8, c2::8, ?=, ?=>> ->
-          <<main::bits, unquote(decode_name)(c1)::6, bsr(unquote(decode_name)(c2), 4)::2>>
-
-        <<c1::8, c2::8, c3::8, ?=>> ->
-          <<main::bits, unquote(decode_name)(c1)::6, unquote(decode_name)(c2)::6,
-            bsr(unquote(decode_name)(c3), 2)::4>>
-
-        <<c1::8, c2::8, c3::8, c4::8>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, ?=, ?=>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6,
-            unquote(decode_name)(c5)::6,
-            bsr(unquote(decode_name)(c6), 4)::2
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8, ?=>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6,
-            unquote(decode_name)(c5)::6,
-            unquote(decode_name)(c6)::6,
-            bsr(unquote(decode_name)(c7), 2)::4
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8, c8::8>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6,
-            unquote(decode_name)(c5)::6,
-            unquote(decode_name)(c6)::6,
-            unquote(decode_name)(c7)::6,
-            unquote(decode_name)(c8)::6
-          >>
-
-        <<c1::8, c2::8>> when not pad? ->
-          <<main::bits, unquote(decode_name)(c1)::6, bsr(unquote(decode_name)(c2), 4)::2>>
-
-        <<c1::8, c2::8, c3::8>> when not pad? ->
-          <<main::bits, unquote(decode_name)(c1)::6, unquote(decode_name)(c2)::6,
-            bsr(unquote(decode_name)(c3), 2)::4>>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8>> when not pad? ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6,
-            unquote(decode_name)(c5)::6,
-            bsr(unquote(decode_name)(c6), 4)::2
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8>> when not pad? ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::6,
-            unquote(decode_name)(c2)::6,
-            unquote(decode_name)(c3)::6,
-            unquote(decode_name)(c4)::6,
-            unquote(decode_name)(c5)::6,
-            unquote(decode_name)(c6)::6,
-            bsr(unquote(decode_name)(c7), 2)::4
-          >>
-
-        _ ->
-          raise ArgumentError, "incorrect padding"
-      end
+      data = checked_data!(string, pad?, 4, [2, 3], unquote(min), {unquote_splicing(decoded)})
+      :base64.decode(data, %{mode: unquote(mode), padding: false})
     end
   end
 
@@ -1057,10 +680,7 @@ defmodule Base do
   def encode32(data, opts \\ []) when is_binary(data) do
     pad? = Keyword.get(opts, :padding, true)
 
-    case Keyword.get(opts, :case, :upper) do
-      :upper -> encode32upper(data, "", pad?)
-      :lower -> encode32lower(data, "", pad?)
-    end
+    encode32(data, Keyword.get(opts, :case, :upper), pad?, unquote(List.to_string(b32_alphabet)))
   end
 
   @doc """
@@ -1100,79 +720,36 @@ defmodule Base do
   def hex_encode32(data, opts \\ []) when is_binary(data) do
     pad? = Keyword.get(opts, :padding, true)
 
-    case Keyword.get(opts, :case, :upper) do
-      :upper -> encode32hexupper(data, "", pad?)
-      :lower -> encode32hexlower(data, "", pad?)
+    encode32(
+      data,
+      Keyword.get(opts, :case, :upper),
+      pad?,
+      unquote(List.to_string(b32hex_alphabet))
+    )
+  end
+
+  defp encode32(data, letter_case, pad?, alphabet) do
+    alphabet =
+      case letter_case do
+        :upper -> alphabet
+        :lower -> String.downcase(alphabet, :ascii)
+      end
+
+    pad_bits = rem(5 - rem(bit_size(data), 5), 5)
+
+    encoded =
+      for <<(index::5 <- <<data::binary, 0::size(pad_bits)>>)>>, into: <<>> do
+        <<:binary.at(alphabet, index)>>
+      end
+
+    case rem(byte_size(encoded), 8) do
+      0 -> encoded
+      remainder -> pad32(encoded, pad?, 8 - remainder)
     end
   end
 
-  for {base, alphabet} <- [
-        upper: b32_alphabet,
-        lower: to_lower_enc.(b32_alphabet),
-        hexupper: b32hex_alphabet,
-        hexlower: to_lower_enc.(b32hex_alphabet)
-      ] do
-    name = String.to_unsafe_atom("encode32#{base}")
-    encoded = to_encode_list.(alphabet)
-
-    @compile {:inline, [{name, 1}]}
-    defp unquote(name)(byte) do
-      elem({unquote_splicing(encoded)}, byte)
-    end
-
-    defp unquote(name)(<<c1::10, c2::10, c3::10, c4::10, rest::binary>>, acc, pad?) do
-      unquote(name)(
-        rest,
-        <<
-          acc::binary,
-          unquote(name)(c1)::16,
-          unquote(name)(c2)::16,
-          unquote(name)(c3)::16,
-          unquote(name)(c4)::16
-        >>,
-        pad?
-      )
-    end
-
-    defp unquote(name)(<<c1::10, c2::10, c3::10, c4::2>>, acc, pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        unquote(name)(c2)::16,
-        unquote(name)(c3)::16,
-        c4 |> bsl(3) |> unquote(name)() |> band(0x00FF)::8
-      >>
-      |> maybe_pad(pad?, 1)
-    end
-
-    defp unquote(name)(<<c1::10, c2::10, c3::4>>, acc, pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        unquote(name)(c2)::16,
-        c3 |> bsl(1) |> unquote(name)() |> band(0x00FF)::8
-      >>
-      |> maybe_pad(pad?, 3)
-    end
-
-    defp unquote(name)(<<c1::10, c2::6>>, acc, pad?) do
-      <<
-        acc::binary,
-        unquote(name)(c1)::16,
-        c2 |> bsl(4) |> unquote(name)()::16
-      >>
-      |> maybe_pad(pad?, 4)
-    end
-
-    defp unquote(name)(<<c1::8>>, acc, pad?) do
-      <<acc::binary, c1 |> bsl(2) |> unquote(name)()::16>>
-      |> maybe_pad(pad?, 6)
-    end
-
-    defp unquote(name)(<<>>, acc, _pad?) do
-      acc
-    end
-  end
+  defp pad32(encoded, true, count), do: encoded <> :binary.copy("=", count)
+  defp pad32(encoded, false, _count), do: encoded
 
   @doc """
   Decodes a base 32 encoded string into a binary string.
@@ -1274,9 +851,6 @@ defmodule Base do
   >
   > Use this function when you just need to *validate* that a string is
   > valid base 32 data, without actually producing a decoded output string.
-  > This function is both more performant and memory efficient than using
-  > `decode32/2`, checking that the result is `{:ok, ...}`, and then
-  > discarding the decoded binary.
 
   ## Options
 
@@ -1408,9 +982,7 @@ defmodule Base do
   >
   > Use this function when you just need to *validate* that a string is
   > valid (extended hexadecimal) base 32 data, without actually producing
-  > a decoded output string. This function is both more performant and
-  > memory efficient than using `hex_decode32/2`, checking that the result
-  > is `{:ok, ...}`, and then discarding the decoded binary.
+  > a decoded output string.
 
   ## Options
 
@@ -1453,156 +1025,14 @@ defmodule Base do
       ] do
     decode_name = String.to_unsafe_atom("decode32#{base}!")
     validate_name = String.to_unsafe_atom("validate32#{base}?")
-    validate_main_name = String.to_unsafe_atom("validate_main32#{base}?")
-    valid_word_name = String.to_unsafe_atom("valid_word32#{base}?")
     {min, decoded} = to_decode_list.(alphabet)
 
-    @compile {:inline, [{validate_name, 2}]}
     defp unquote(validate_name)(string, pad?) do
-      # `padding: false` accepts both padded and unpadded input. Only input
-      # lengths divisible by 8 can contain `=`.
-      case byte_size(string) do
-        0 ->
-          true
-
-        n when band(n, 7) == 0 ->
-          unquote(validate_main_name)(string, true)
-
-        n when not pad? and band(n, 7) in [2, 4, 5, 7] ->
-          unquote(validate_main_name)(string, false)
-
-        _ ->
-          false
-      end
+      validate_padded?(string, pad?, 8, [2, 4, 5, 7], unquote(min), {unquote_splicing(decoded)})
     end
-
-    defp unquote(validate_main_name)(<<w::56, rest::binary>>, allow_padding?) do
-      if unquote(valid_word_name)(w) do
-        unquote(validate_main_name)(rest, allow_padding?)
-      else
-        allow_padding? and unquote(valid_word_name)(unpad_word32(w, rest))
-      end
-    end
-
-    defp unquote(validate_main_name)(rest, allow_padding?) do
-      unquote(valid_word_name)(tail_word32(rest, allow_padding?))
-    end
-
-    defp unquote(decode_name)(char) do
-      index = char - unquote(min)
-
-      cond do
-        index not in 0..unquote(length(decoded) - 1) -> bad_character!(char)
-        new_char = elem({unquote_splicing(decoded)}, index) -> new_char
-        true -> bad_character!(char)
-      end
-    end
-
-    defp unquote(decode_name)(<<>>, _), do: <<>>
 
     defp unquote(decode_name)(string, pad?) do
-      segs = div(byte_size(string) + 7, 8) - 1
-      <<main::size(^segs)-binary-unit(64), rest::binary>> = string
-
-      main =
-        for <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8, c8::8 <- main>>, into: <<>> do
-          <<
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            unquote(decode_name)(c4)::5,
-            unquote(decode_name)(c5)::5,
-            unquote(decode_name)(c6)::5,
-            unquote(decode_name)(c7)::5,
-            unquote(decode_name)(c8)::5
-          >>
-        end
-
-      case rest do
-        <<c1::8, c2::8, ?=, ?=, ?=, ?=, ?=, ?=>> ->
-          <<main::bits, unquote(decode_name)(c1)::5, bsr(unquote(decode_name)(c2), 2)::3>>
-
-        <<c1::8, c2::8, c3::8, c4::8, ?=, ?=, ?=, ?=>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            bsr(unquote(decode_name)(c4), 4)::1
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, ?=, ?=, ?=>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            unquote(decode_name)(c4)::5,
-            bsr(unquote(decode_name)(c5), 1)::4
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8, ?=>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            unquote(decode_name)(c4)::5,
-            unquote(decode_name)(c5)::5,
-            unquote(decode_name)(c6)::5,
-            bsr(unquote(decode_name)(c7), 3)::2
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8, c8::8>> ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            unquote(decode_name)(c4)::5,
-            unquote(decode_name)(c5)::5,
-            unquote(decode_name)(c6)::5,
-            unquote(decode_name)(c7)::5,
-            unquote(decode_name)(c8)::5
-          >>
-
-        <<c1::8, c2::8>> when not pad? ->
-          <<main::bits, unquote(decode_name)(c1)::5, bsr(unquote(decode_name)(c2), 2)::3>>
-
-        <<c1::8, c2::8, c3::8, c4::8>> when not pad? ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            bsr(unquote(decode_name)(c4), 4)::1
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8>> when not pad? ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            unquote(decode_name)(c4)::5,
-            bsr(unquote(decode_name)(c5), 1)::4
-          >>
-
-        <<c1::8, c2::8, c3::8, c4::8, c5::8, c6::8, c7::8>> when not pad? ->
-          <<
-            main::bits,
-            unquote(decode_name)(c1)::5,
-            unquote(decode_name)(c2)::5,
-            unquote(decode_name)(c3)::5,
-            unquote(decode_name)(c4)::5,
-            unquote(decode_name)(c5)::5,
-            unquote(decode_name)(c6)::5,
-            bsr(unquote(decode_name)(c7), 3)::2
-          >>
-
-        _ ->
-          raise ArgumentError, "incorrect padding"
-      end
+      decode32!(string, pad?, unquote(min), {unquote_splicing(decoded)})
     end
   end
 end

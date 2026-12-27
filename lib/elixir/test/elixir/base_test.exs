@@ -1070,6 +1070,19 @@ defmodule BaseTest do
     assert hex_valid32?("cPNg====", case: :mixed, padding: false)
   end
 
+  test "decoding ignores unused bits in a final digit" do
+    assert Base.decode64!("Zh==") == "f"
+    assert Base.decode64!("Zh", padding: false) == "f"
+    assert Base.decode32!("MZ======") == "f"
+    assert Base.decode32!("MZ", padding: false) == "f"
+  end
+
+  test "decoding checks earlier blocks before reporting incorrect padding" do
+    error = "non-alphabet character found: \"?\" (byte 63)"
+    assert_raise ArgumentError, error, fn -> Base.decode64!("?AAAAAAAX") end
+    assert_raise ArgumentError, error, fn -> Base.decode32!("?AAAAAAAX") end
+  end
+
   test "encode then decode is identity, and valid? agrees with decode" do
     for {encode, decode, valid?} <- [
           {&encode16/2, &decode16/2, &valid16?/2},
