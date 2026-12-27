@@ -865,32 +865,6 @@ defmodule Module do
     :elixir_module.is_open(module)
   end
 
-  @deprecated "Use Code.eval_quoted/3 instead"
-  def eval_quoted(module_or_env, quoted, binding \\ [], opts \\ [])
-
-  def eval_quoted(%Macro.Env{} = env, quoted, binding, opts)
-      when is_list(binding) and is_list(opts) do
-    validated_eval_quoted(env.module, quoted, binding, struct!(env, opts))
-  end
-
-  def eval_quoted(module, quoted, binding, %Macro.Env{} = env)
-      when is_atom(module) and is_list(binding) do
-    validated_eval_quoted(module, quoted, binding, env)
-  end
-
-  def eval_quoted(module, quoted, binding, opts)
-      when is_atom(module) and is_list(binding) and is_list(opts) do
-    validated_eval_quoted(module, quoted, binding, opts)
-  end
-
-  defp validated_eval_quoted(module, quoted, binding, env_or_opts) do
-    assert_not_compiled!({:eval_quoted, 4}, module, :all)
-    :elixir_def.reset_last(module)
-    env = :elixir.env_for_eval(env_or_opts)
-    {value, binding, _env} = :elixir.eval_quoted(quoted, binding, %{env | module: module})
-    {value, binding}
-  end
-
   @doc """
   Creates a module with the given name and defined by
   the given quoted expressions.
@@ -1843,18 +1817,6 @@ defmodule Module do
 
   defp split(_module, original) do
     raise ArgumentError, "expected an Elixir module, got: #{inspect(original)}"
-  end
-
-  @doc false
-  @deprecated "Use @doc instead"
-  def add_doc(module, line, kind, {name, arity}, signature \\ [], doc) do
-    if kind in [:defp, :defmacrop, :typep] do
-      if doc, do: {:error, :private_doc}, else: :ok
-    else
-      {set, _bag} = data_tables_for!(module, __ENV__.function, "")
-      compile_doc(set, nil, line, kind, name, arity, signature, nil, doc, %{}, __ENV__, false)
-      :ok
-    end
   end
 
   @doc false

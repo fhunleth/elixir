@@ -217,24 +217,9 @@ defmodule URI do
         }
   def decode_query(query, map \\ %{}, encoding \\ :www_form)
 
-  def decode_query(query, %_{} = dict, encoding) when is_binary(query) do
-    IO.warn(
-      "URI.decode_query/3 expects the second argument to be a map, other usage is deprecated"
-    )
-
-    decode_query_into_dict(query, dict, encoding)
-  end
-
-  def decode_query(query, map, encoding) when is_binary(query) and is_map(map) do
+  def decode_query(query, map, encoding)
+      when is_binary(query) and is_map(map) and not is_struct(map) do
     decode_query_into_map(query, map, encoding)
-  end
-
-  def decode_query(query, dict, encoding) when is_binary(query) do
-    IO.warn(
-      "URI.decode_query/3 expects the second argument to be a map, other usage is deprecated"
-    )
-
-    decode_query_into_dict(query, dict, encoding)
   end
 
   defp decode_query_into_map(query, map, encoding) do
@@ -244,18 +229,6 @@ defmodule URI do
 
       {{key, value}, rest} ->
         decode_query_into_map(rest, Map.put(map, key, value), encoding)
-    end
-  end
-
-  defp decode_query_into_dict(query, dict, encoding) do
-    case decode_next_query_pair(query, encoding) do
-      nil ->
-        dict
-
-      {{key, value}, rest} ->
-        # Avoid warnings about Dict being deprecated
-        dict_module = String.to_unsafe_atom("Elixir.Dict")
-        decode_query_into_dict(rest, dict_module.put(dict, key, value), encoding)
     end
   end
 

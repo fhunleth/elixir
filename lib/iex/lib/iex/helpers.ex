@@ -1529,12 +1529,6 @@ defmodule IEx.Helpers do
     raise ArgumentError, "import_file/1 expects a literal binary as its argument"
   end
 
-  @doc false
-  @deprecated "Use import_file_if_available/1 instead"
-  defmacro import_file(path, opts) when is_binary(path) and is_list(opts) do
-    import_file_if_available(path, Keyword.get(opts, :optional, false))
-  end
-
   @doc """
   Calls `import/2` with the given arguments, but only if the module is available.
 

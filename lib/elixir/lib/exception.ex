@@ -74,12 +74,6 @@ defmodule Exception do
     %{general: message(exception), reason: "#" <> Atom.to_string(struct)}
   end
 
-  @doc false
-  @deprecated "Use Kernel.is_exception/1 instead"
-  def exception?(term)
-  def exception?(%_{__exception__: _}), do: true
-  def exception?(_), do: false
-
   @doc """
   Gets the message for an `exception`.
 

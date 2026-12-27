@@ -241,9 +241,7 @@ defmodule Kernel.DocsTest do
           @doc "A guard"
           defguard is_zero(v) when v == 0
 
-          # We do this to avoid the deprecation warning.
-          module = Module
-          module.add_doc(__MODULE__, __ENV__.line, :def, {:nullary, 0}, [], "add_doc")
+          @doc "A nullary function"
           def nullary, do: 0
 
           defmodule SampleBehaviour do
@@ -333,7 +331,7 @@ defmodule Kernel.DocsTest do
                 defaults: 1
               }} = function_foo
 
-      assert {{:function, :nullary, 0}, _, ["nullary()"], %{"en" => "add_doc"}, %{}} =
+      assert {{:function, :nullary, 0}, _, ["nullary()"], %{"en" => "A nullary function"}, %{}} =
                function_nullary
 
       assert {{:function, :qux, 1}, _, ["qux(bool)"], :hidden, %{}} = function_qux

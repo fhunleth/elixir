@@ -714,27 +714,6 @@ defmodule Keyword do
     :lists.map(fn {_, v} -> v end, keywords)
   end
 
-  @doc false
-  @deprecated "Use Keyword.fetch/2 + Keyword.delete/2 instead"
-  def delete(keywords, key, value) when is_list(keywords) and is_atom(key) do
-    case :lists.keymember(key, 1, keywords) do
-      true -> delete_key_value(keywords, key, value)
-      _ -> keywords
-    end
-  end
-
-  defp delete_key_value([{key, value} | tail], key, value) do
-    delete_key_value(tail, key, value)
-  end
-
-  defp delete_key_value([{_, _} = pair | tail], key, value) do
-    [pair | delete_key_value(tail, key, value)]
-  end
-
-  defp delete_key_value([], _key, _value) do
-    []
-  end
-
   @doc """
   Deletes the entries in the keyword list under a specific `key`.
 
@@ -1493,12 +1472,6 @@ defmodule Keyword do
     keywords
   end
 
-  @doc false
-  @deprecated "Use Kernel.length/1 instead"
-  def size(keywords) do
-    length(keywords)
-  end
-
   @doc """
   Returns a keyword list containing only the entries from `keywords`
   for which the function `fun` returns a truthy value.
@@ -1554,11 +1527,5 @@ defmodule Keyword do
     else
       [entry | do_reject(entries, fun)]
     end
-  end
-
-  @doc false
-  @deprecated "Use Keyword.new/2 instead"
-  def map(keywords, fun) when is_list(keywords) do
-    Enum.map(keywords, fn {k, v} -> {k, fun.({k, v})} end)
   end
 end

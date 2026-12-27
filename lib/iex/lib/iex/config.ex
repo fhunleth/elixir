@@ -153,14 +153,6 @@ defmodule IEx.Config do
     Agent.start_link(__MODULE__, :handle_init, [], name: @agent)
   end
 
-  def after_spawn(fun) do
-    Agent.update(@agent, __MODULE__, :handle_after_spawn, [fun])
-  end
-
-  def after_spawn() do
-    :ets.lookup_element(@table, :after_spawn, 2)
-  end
-
   def configure(options) do
     Agent.update(@agent, __MODULE__, :handle_configure, [options])
   end
@@ -169,12 +161,6 @@ defmodule IEx.Config do
 
   def handle_init do
     :ets.new(@table, [:named_table, :public])
-    true = :ets.insert_new(@table, after_spawn: [])
-    @table
-  end
-
-  def handle_after_spawn(tab, fun) do
-    :ets.update_element(tab, :after_spawn, {2, [fun | after_spawn()]})
   end
 
   def handle_configure(tab, options) do

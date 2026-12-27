@@ -355,18 +355,6 @@ defmodule Code do
     :elixir_code_server.call(:required)
   end
 
-  @deprecated "Use Code.required_files/0 instead"
-  @doc false
-  def loaded_files do
-    required_files()
-  end
-
-  @doc false
-  @deprecated "Use Code.Fragment.cursor_context/2 instead"
-  def cursor_context(code, options \\ []) do
-    Code.Fragment.cursor_context(code, options)
-  end
-
   @doc """
   Removes files from the required files list.
 
@@ -393,12 +381,6 @@ defmodule Code do
   @spec unrequire_files([binary]) :: :ok
   def unrequire_files(files) when is_list(files) do
     :elixir_code_server.cast({:unrequire_files, files})
-  end
-
-  @deprecated "Use Code.unrequire_files/1 instead"
-  @doc false
-  def unload_files(files) do
-    unrequire_files(files)
   end
 
   @doc """
@@ -1972,21 +1954,6 @@ defmodule Code do
     eval_string(charlist, [], file: file, line: 1)
   end
 
-  @deprecated "Use Code.require_file/2 or Code.compile_file/2 instead"
-  @doc false
-  def load_file(file, relative_to \\ nil) when is_binary(file) do
-    {charlist, file} = find_file!(file, relative_to)
-    :elixir_code_server.call({:acquire, file})
-
-    loaded =
-      Module.ParallelChecker.verify(fn ->
-        :elixir_compiler.string(charlist, file, fn _, _ -> :ok end)
-      end)
-
-    :elixir_code_server.cast({:required, file})
-    loaded
-  end
-
   @doc """
   Requires the given `file`.
 
@@ -2653,12 +2620,6 @@ defmodule Code do
     :erlang.process_info(self(), :error_handler) == {:error_handler, Kernel.ErrorHandler}
   end
 
-  @doc false
-  @deprecated "Use Code.ensure_compiled/1 instead (see the proper disclaimers in its docs)"
-  def ensure_compiled?(module) when is_atom(module) do
-    match?({:module, ^module}, ensure_compiled(module))
-  end
-
   @doc ~S"""
   Returns the docs for the given module or path to `.beam` file.
 
@@ -2777,12 +2738,6 @@ defmodule Code do
   rescue
     _ ->
       {:error, {:invalid_chunk, bin}}
-  end
-
-  @doc false
-  @deprecated "Code.get_docs/2 always returns nil as its outdated documentation is no longer stored on BEAM files. Use Code.fetch_docs/1 instead"
-  def get_docs(_module, _kind) do
-    nil
   end
 
   ## Helpers

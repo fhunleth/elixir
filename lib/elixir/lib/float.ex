@@ -650,28 +650,7 @@ defmodule Float do
     :erlang.float_to_binary(float, [:short])
   end
 
-  @doc false
-  @deprecated "Use Float.to_charlist/1 instead"
-  def to_char_list(float), do: Float.to_charlist(float)
-
-  @doc false
-  @deprecated "Use :erlang.float_to_list/2 instead"
-  def to_char_list(float, options) do
-    :erlang.float_to_list(float, expand_compact(options))
-  end
-
-  @doc false
-  @deprecated "Use :erlang.float_to_binary/2 instead"
-  def to_string(float, options) do
-    :erlang.float_to_binary(float, expand_compact(options))
-  end
-
   defp invalid_precision_message(precision) do
     "precision #{inspect(precision)} is out of valid range of #{inspect(@precision_range)}"
   end
-
-  defp expand_compact([{:compact, false} | t]), do: expand_compact(t)
-  defp expand_compact([{:compact, true} | t]), do: [:compact | expand_compact(t)]
-  defp expand_compact([h | t]), do: [h | expand_compact(t)]
-  defp expand_compact([]), do: []
 end

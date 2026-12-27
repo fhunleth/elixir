@@ -224,8 +224,6 @@ defmodule IntegerTest do
   end
 
   test "to_charlist/2" do
-    module = String.to_unsafe_atom("Elixir.Integer")
-
     assert Integer.to_charlist(42) == ~c"42"
     assert Integer.to_charlist(+42) == ~c"42"
     assert Integer.to_charlist(-42) == ~c"-42"
@@ -236,9 +234,6 @@ defmodule IntegerTest do
         Integer.to_charlist(n)
       end
     end
-
-    assert module.to_char_list(42) == ~c"42"
-    assert module.to_char_list(42, 2) == ~c"101010"
 
     assert Integer.to_charlist(42, 2) == ~c"101010"
     assert Integer.to_charlist(42, 10) == ~c"42"

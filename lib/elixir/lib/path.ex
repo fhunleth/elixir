@@ -353,7 +353,7 @@ defmodule Path do
 
   This function expands `.` and `..` entries without traversing the
   file system, so it assumes no symlinks between the paths. See
-  `safe_relative_to/2` for a safer alternative.
+  `safe_relative/2` for a safer alternative.
 
   ## Options
 
@@ -923,18 +923,6 @@ defmodule Path do
 
   defp major_os_type do
     :os.type() |> elem(0)
-  end
-
-  @doc """
-  Returns a relative path that is protected from directory-traversal attacks.
-
-  See `safe_relative/2` for a non-deprecated version of this API.
-  """
-  # TODO: Remove me on Elixir v2.0
-  @deprecated "Use safe_relative/2 instead"
-  @spec safe_relative_to(t, t) :: {:ok, binary} | :error
-  def safe_relative_to(path, cwd) do
-    safe_relative(path, cwd)
   end
 
   @doc """

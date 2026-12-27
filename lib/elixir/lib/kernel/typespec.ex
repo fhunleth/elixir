@@ -5,65 +5,6 @@
 defmodule Kernel.Typespec do
   @moduledoc false
 
-  ## Deprecated API moved to Code.Typespec
-
-  @doc false
-  @deprecated "Use Code.Typespec.spec_to_quoted/2 instead"
-  def spec_to_ast(name, spec) do
-    Code.Typespec.spec_to_quoted(name, spec)
-  end
-
-  @doc false
-  @deprecated "Use Code.Typespec.type_to_quoted/1 instead"
-  def type_to_ast(type) do
-    Code.Typespec.type_to_quoted(type)
-  end
-
-  @doc false
-  @deprecated "Use Code.fetch_docs/1 instead"
-  def beam_typedocs(module) when is_atom(module) or is_binary(module) do
-    case Code.fetch_docs(module) do
-      {:docs_v1, _, _, _, _, _, docs} ->
-        for {{:type, name, arity}, _, _, doc, _} <- docs do
-          case doc do
-            %{"en" => doc_string} -> {{name, arity}, doc_string}
-            :hidden -> {{name, arity}, false}
-            _ -> {{name, arity}, nil}
-          end
-        end
-
-      {:error, _} ->
-        nil
-    end
-  end
-
-  @doc false
-  @deprecated "Use Code.Typespec.fetch_types/1 instead"
-  def beam_types(module) when is_atom(module) or is_binary(module) do
-    case Code.Typespec.fetch_types(module) do
-      {:ok, types} -> types
-      :error -> nil
-    end
-  end
-
-  @doc false
-  @deprecated "Use Code.Typespec.fetch_specs/1 instead"
-  def beam_specs(module) when is_atom(module) or is_binary(module) do
-    case Code.Typespec.fetch_specs(module) do
-      {:ok, specs} -> specs
-      :error -> nil
-    end
-  end
-
-  @doc false
-  @deprecated "Use Code.Typespec.fetch_callbacks/1 instead"
-  def beam_callbacks(module) when is_atom(module) or is_binary(module) do
-    case Code.Typespec.fetch_callbacks(module) do
-      {:ok, callbacks} -> callbacks
-      :error -> nil
-    end
-  end
-
   ## Hooks for Module functions
 
   def defines_type?(module, {name, arity} = signature)

@@ -4,21 +4,15 @@
 
 % Holds the logic responsible for function definitions (def(p) and defmacro(p)).
 -module(elixir_def).
--export([setup/1, reset_last/1, local_for/5, external_for/5,
+-export([setup/1, local_for/5, external_for/5,
   take_definition/2, store_definition/3, store_definition/9,
   fetch_definitions/2, format_error/1]).
 -include("elixir.hrl").
 -define(last_def, {elixir, last_def}).
 
-setup(DataTables) ->
-  reset_last(DataTables),
+setup({DataSet, _DataBag}) ->
+  ets:insert(DataSet, {?last_def, none}),
   ok.
-
-reset_last({DataSet, _DataBag}) ->
-  ets:insert(DataSet, {?last_def, none});
-
-reset_last(Module) when is_atom(Module) ->
-  reset_last(elixir_module:data_tables(Module)).
 
 %% Finds the local definition for the current module.
 local_for(Meta, Name, Arity, Kinds, E) ->

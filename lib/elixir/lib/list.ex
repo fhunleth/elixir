@@ -692,39 +692,6 @@ defmodule List do
     [other]
   end
 
-  @deprecated "Use Enum.zip/1 instead"
-  # We keep the old implementation because it also supported lists
-  # of tuples, even though this was not included in its @spec.
-  def zip([]), do: []
-  def zip(list_of_lists) when is_list(list_of_lists), do: do_zip_row(list_of_lists, [], [], [])
-
-  defp do_zip_row([[head | tail] | rest], tails, heads, acc) do
-    do_zip_row(rest, [tail | tails], [head | heads], acc)
-  end
-
-  defp do_zip_row([[] | rest], _tails, _heads, acc) do
-    do_zip_abort(rest, acc)
-  end
-
-  defp do_zip_row([tuple | rest], tails, heads, acc) when is_tuple(tuple) do
-    case :erlang.tuple_to_list(tuple) do
-      [head | tail] -> do_zip_row(rest, [tail | tails], [head | heads], acc)
-      [] -> do_zip_abort(rest, acc)
-    end
-  end
-
-  defp do_zip_row([], tails, heads, acc) do
-    do_zip_row(:lists.reverse(tails), [], [], [to_tuple(:lists.reverse(heads)) | acc])
-  end
-
-  defp do_zip_abort([item | rest], acc) when is_list(item) or is_tuple(item) do
-    do_zip_abort(rest, acc)
-  end
-
-  defp do_zip_abort([], acc) do
-    :lists.reverse(acc)
-  end
-
   @doc ~S"""
   Checks if `list` is a charlist made only of printable ASCII characters.
 

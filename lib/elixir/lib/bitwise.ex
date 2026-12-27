@@ -25,26 +25,6 @@ defmodule Bitwise do
   All functions in this module are inlined by the compiler.
   """
 
-  @doc false
-  @deprecated "import Bitwise instead"
-  defmacro __using__(options) do
-    except =
-      cond do
-        Keyword.get(options, :only_operators) ->
-          [bnot: 1, band: 2, bor: 2, bxor: 2, bsl: 2, bsr: 2]
-
-        Keyword.get(options, :skip_operators) ->
-          ["~~~": 1, &&&: 2, |||: 2, "^^^": 2, <<<: 2, >>>: 2]
-
-        true ->
-          []
-      end
-
-    quote do
-      import Bitwise, except: unquote(except)
-    end
-  end
-
   @doc """
   Calculates the bitwise NOT of the argument.
 
@@ -62,11 +42,6 @@ defmodule Bitwise do
   @doc guard: true
   @spec bnot(integer) :: integer
   def bnot(expr) do
-    :erlang.bnot(expr)
-  end
-
-  @doc false
-  def unquote(:"~~~")(expr) do
     :erlang.bnot(expr)
   end
 
@@ -156,11 +131,6 @@ defmodule Bitwise do
   @doc guard: true
   @spec bxor(integer, integer) :: integer
   def bxor(left, right) do
-    :erlang.bxor(left, right)
-  end
-
-  @doc false
-  def unquote(:"^^^")(left, right) do
     :erlang.bxor(left, right)
   end
 

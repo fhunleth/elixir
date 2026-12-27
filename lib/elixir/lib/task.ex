@@ -1048,31 +1048,6 @@ defmodule Task do
     :ok
   end
 
-  @doc false
-  @deprecated "Pattern match directly on the message instead"
-  def find(tasks, {ref, reply}) when is_reference(ref) do
-    Enum.find_value(tasks, fn
-      %Task{ref: ^ref} = task ->
-        demonitor(ref)
-        {reply, task}
-
-      %Task{} ->
-        nil
-    end)
-  end
-
-  def find(tasks, {:DOWN, ref, _, proc, reason} = msg) when is_reference(ref) do
-    find = fn %Task{ref: task_ref} -> task_ref == ref end
-
-    if Enum.find(tasks, find) do
-      exit({reason(reason, proc), {__MODULE__, :find, [tasks, msg]}})
-    end
-  end
-
-  def find(_tasks, _msg) do
-    nil
-  end
-
   @doc ~S"""
   Temporarily blocks the caller process waiting for a task reply.
 

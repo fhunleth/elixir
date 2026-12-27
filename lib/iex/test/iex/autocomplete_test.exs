@@ -115,7 +115,7 @@ defmodule IEx.AutocompleteTest do
   test "Elixir completion on modules from load path" do
     assert expand(~c"Str") == {:yes, [], [~c"Stream", ~c"String", ~c"StringIO"]}
     assert expand(~c"Ma") == {:yes, ~c"", [~c"Macro", ~c"Map", ~c"MapSet", ~c"MatchError"]}
-    assert expand(~c"Dic") == {:yes, ~c"t", []}
+    assert expand(~c"Calen") == {:yes, ~c"dar", []}
     assert expand(~c"Ex") == {:yes, [], [~c"ExUnit", ~c"Exception"]}
   end
 

@@ -498,22 +498,6 @@ defmodule Enum do
     end
   end
 
-  @doc false
-  @deprecated "Use Enum.chunk_every/2 instead"
-  def chunk(enumerable, count), do: chunk(enumerable, count, count, nil)
-
-  @doc false
-  @deprecated "Use Enum.chunk_every/3 instead"
-  def chunk(enum, n, step) do
-    chunk_every(enum, n, step, :discard)
-  end
-
-  @doc false
-  @deprecated "Use Enum.chunk_every/4 instead"
-  def chunk(enumerable, count, step, leftover) do
-    chunk_every(enumerable, count, step, leftover || :discard)
-  end
-
   @doc """
   Shortcut to `chunk_every(enumerable, count, count)`.
   """
@@ -1126,18 +1110,6 @@ defmodule Enum do
     reduce(enumerable, [], R.filter(fun)) |> :lists.reverse()
   end
 
-  @doc false
-  @deprecated "Use Enum.filter/2 + Enum.map/2 or for comprehensions instead"
-  def filter_map(enumerable, filter, mapper) when is_list(enumerable) do
-    for element <- enumerable, filter.(element), do: mapper.(element)
-  end
-
-  def filter_map(enumerable, filter, mapper) do
-    enumerable
-    |> reduce([], R.filter_map(filter, mapper))
-    |> :lists.reverse()
-  end
-
   @doc """
   Returns the first element for which `fun` returns a truthy value.
   If no such element is found, returns `default`.
@@ -1434,20 +1406,6 @@ defmodule Enum do
         %{^key => existing} -> %{acc | key => [value | existing]}
         %{} -> Map.put(acc, key, [value])
       end
-    end)
-  end
-
-  def group_by(enumerable, dict, fun) do
-    IO.warn(
-      "Enum.group_by/3 with a map/dictionary as second element is deprecated. " <>
-        "A map is used by default and it is no longer required to pass one to this function"
-    )
-
-    # Avoid warnings about Dict
-    dict_module = String.to_unsafe_atom("Elixir.Dict")
-
-    reduce(reverse(enumerable), dict, fn entry, categories ->
-      dict_module.update(categories, fun.(entry), [entry], &[entry | &1])
     end)
   end
 
@@ -2465,12 +2423,6 @@ defmodule Enum do
       end)
 
     {:lists.reverse(acc1), :lists.reverse(acc2)}
-  end
-
-  @doc false
-  @deprecated "Use Enum.split_with/2 instead"
-  def partition(enumerable, fun) do
-    split_with(enumerable, fun)
   end
 
   @doc """
@@ -3964,12 +3916,6 @@ defmodule Enum do
   @spec uniq(t) :: list
   def uniq(enumerable) do
     uniq_by(enumerable, fn x -> x end)
-  end
-
-  @doc false
-  @deprecated "Use Enum.uniq_by/2 instead"
-  def uniq(enumerable, fun) do
-    uniq_by(enumerable, fun)
   end
 
   @doc """

@@ -581,12 +581,4 @@ defmodule Integer do
       r2 -> extended_gcd(r2, r1, s0 - div * s1, s1, t0 - div * t1, t1)
     end
   end
-
-  @doc false
-  @deprecated "Use Integer.to_charlist/1 instead"
-  def to_char_list(integer), do: Integer.to_charlist(integer)
-
-  @doc false
-  @deprecated "Use Integer.to_charlist/2 instead"
-  def to_char_list(integer, base), do: Integer.to_charlist(integer, base)
 end

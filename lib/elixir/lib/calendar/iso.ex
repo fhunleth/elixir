@@ -1062,12 +1062,6 @@ defmodule Calendar.ISO do
     band(year, 3) === 0 and (band(year, 15) === 0 or rem(year, 100) !== 0)
   end
 
-  @doc false
-  @deprecated "Use Calendar.ISO.day_of_week/4 instead"
-  def day_of_week(year, month, day) do
-    day_of_week(year, month, day, :default) |> elem(0)
-  end
-
   @doc """
   Calculates the day of the week from the given `year`, `month`, and `day`.
 

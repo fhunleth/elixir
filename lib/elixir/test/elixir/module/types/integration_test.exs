@@ -786,10 +786,8 @@ defmodule Module.Types.IntegrationTest do
 
             hint: the Enumerable protocol is implemented for the following types:
 
-                dynamic(
-                  %Date.Range{} or %File.Stream{} or %GenEvent.Stream{} or %HashDict{} or %HashSet{} or
-                    %IO.Stream{} or %MapSet{} or %Range{} or %Stream{}
-                ) or empty_list() or fun() or non_empty_list(term(), term()) or non_struct_map()
+                dynamic(%Date.Range{} or %File.Stream{} or %IO.Stream{} or %MapSet{} or %Range{} or %Stream{}) or
+                  empty_list() or fun() or non_empty_list(term(), term()) or non_struct_map()
         """,
         """
             warning: incompatible value given to :into option in for-comprehension:
@@ -805,8 +803,8 @@ defmodule Module.Types.IntegrationTest do
 
             hint: the Collectable protocol is implemented for the following types:
 
-                dynamic(%File.Stream{} or %HashDict{} or %HashSet{} or %IO.Stream{} or %MapSet{}) or bitstring() or
-                  empty_list() or non_empty_list(term(), term()) or non_struct_map()
+                dynamic(%File.Stream{} or %IO.Stream{} or %MapSet{}) or bitstring() or empty_list() or
+                  non_empty_list(term(), term()) or non_struct_map()
         """,
         """
             warning: incompatible value given to :into option in for-comprehension:
@@ -822,8 +820,8 @@ defmodule Module.Types.IntegrationTest do
 
             hint: the Collectable protocol is implemented for the following types:
 
-                dynamic(%File.Stream{} or %HashDict{} or %HashSet{} or %IO.Stream{} or %MapSet{}) or bitstring() or
-                  empty_list() or non_empty_list(term(), term()) or non_struct_map()
+                dynamic(%File.Stream{} or %IO.Stream{} or %MapSet{}) or bitstring() or empty_list() or
+                  non_empty_list(term(), term()) or non_struct_map()
         """
       ]
 

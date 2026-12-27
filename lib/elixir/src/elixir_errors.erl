@@ -14,17 +14,10 @@
 -export([erl_warn/3, file_warn/4]).
 -export([prefix/1]).
 -export([print_diagnostics/2, print_diagnostic/3, emit_diagnostic/6]).
--export([print_warning/3]).
 -include("elixir.hrl").
 -type location() :: non_neg_integer() | {non_neg_integer(), non_neg_integer()}.
 
 %% Diagnostic API
-
-%% TODO: Remove me on Elixir v2.0.
-%% Called by deprecated Kernel.ParallelCompiler.print_warning.
-print_warning(Position, File, Message) ->
-  Output = format_snippet(warning, Position, File, Message, nil, #{}),
-  io:put_chars(standard_error, [Output, $\n, $\n]).
 
 %% Used by Module.ParallelChecker.
 print_diagnostics([Diagnostic | Others], Device) ->

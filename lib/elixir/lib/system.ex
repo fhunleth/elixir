@@ -332,38 +332,6 @@ defmodule System do
   end
 
   @doc """
-  Current working directory.
-
-  Returns the current working directory or `nil` if one
-  is not available.
-  """
-  @deprecated "Use File.cwd/0 instead"
-  @spec cwd() :: String.t() | nil
-  def cwd do
-    case File.cwd() do
-      {:ok, cwd} -> cwd
-      _ -> nil
-    end
-  end
-
-  @doc """
-  Current working directory, exception on error.
-
-  Returns the current working directory or raises `RuntimeError`.
-  """
-  @deprecated "Use File.cwd!/0 instead"
-  @spec cwd!() :: String.t()
-  def cwd! do
-    case File.cwd() do
-      {:ok, cwd} ->
-        cwd
-
-      _ ->
-        raise "could not get a current working directory, the current location is not accessible"
-    end
-  end
-
-  @doc """
   User home directory.
 
   Returns the user home directory (platform independent).
@@ -730,18 +698,6 @@ defmodule System do
   end
 
   @doc """
-  Erlang VM process identifier.
-
-  Returns the process identifier of the current Erlang emulator
-  in the format most commonly used by the operating system environment.
-
-  For more information, see `:os.getpid/0`.
-  """
-  @deprecated "Use System.pid/0 instead"
-  @spec get_pid() :: binary
-  def get_pid, do: IO.iodata_to_binary(:os.getpid())
-
-  @doc """
   Sets an environment variable value.
 
   Sets a new `value` for the environment variable `varname`.
@@ -799,16 +755,6 @@ defmodule System do
   def delete_env(varname) do
     :os.unsetenv(String.to_charlist(varname))
     :ok
-  end
-
-  @doc """
-  Deprecated mechanism to retrieve the last exception stacktrace.
-
-  It always return an empty list.
-  """
-  @deprecated "Use __STACKTRACE__ instead"
-  def stacktrace do
-    []
   end
 
   @doc """

@@ -345,12 +345,6 @@ defmodule Regex do
     safe_run(regex, string, [{:capture, :none}]) == :match
   end
 
-  @doc false
-  @deprecated "Use Kernel.is_struct(term, Regex) or pattern match on %Regex{} instead"
-  def regex?(term)
-  def regex?(%Regex{}), do: true
-  def regex?(_), do: false
-
   @doc """
   Runs the regular expression against the given string until the first match.
   It returns a list with all captures or `nil` if no match occurred.

@@ -1026,16 +1026,6 @@ defmodule String do
     :string.titlecase(first) <> :string.lowercase(rest)
   end
 
-  @doc false
-  @deprecated "Use String.trim_trailing/1 instead"
-  def rstrip(binary), do: trim_trailing(binary)
-
-  @doc false
-  @deprecated "Use String.trim_trailing/2 with a binary as second argument instead"
-  def rstrip(string, char) when is_integer(char) do
-    replace_trailing(string, <<char::utf8>>, "")
-  end
-
   @doc """
   Replaces all leading occurrences of `match` by `replacement` in `string`.
 
@@ -1233,28 +1223,6 @@ defmodule String do
 
   defp append_unless_empty(prefix, ""), do: prefix
   defp append_unless_empty(prefix, suffix), do: prefix <> suffix
-
-  @doc false
-  @deprecated "Use String.trim_leading/1 instead"
-  def lstrip(binary), do: trim_leading(binary)
-
-  @doc false
-  @deprecated "Use String.trim_leading/2 with a binary as second argument instead"
-  def lstrip(string, char) when is_integer(char) do
-    replace_leading(string, <<char::utf8>>, "")
-  end
-
-  @doc false
-  @deprecated "Use String.trim/1 instead"
-  def strip(string) do
-    trim(string)
-  end
-
-  @doc false
-  @deprecated "Use String.trim/2 with a binary second argument instead"
-  def strip(string, char) do
-    trim(string, <<char::utf8>>)
-  end
 
   @doc ~S"""
   Removes leading Unicode pattern whitespace using Erlang's `:string.trim/2`.
@@ -1468,30 +1436,6 @@ defmodule String do
 
   defp build_filler(_count, _source, [elem | _rest], _size, _filler) do
     raise ArgumentError, "expected a string padding element, got: #{inspect(elem)}"
-  end
-
-  @doc false
-  @deprecated "Use String.pad_leading/2 instead"
-  def rjust(subject, length) do
-    rjust(subject, length, ?\s)
-  end
-
-  @doc false
-  @deprecated "Use String.pad_leading/3 with a binary padding instead"
-  def rjust(subject, length, pad) when is_integer(pad) and is_integer(length) and length >= 0 do
-    pad(:leading, subject, length, [<<pad::utf8>>])
-  end
-
-  @doc false
-  @deprecated "Use String.pad_trailing/2 instead"
-  def ljust(subject, length) do
-    ljust(subject, length, ?\s)
-  end
-
-  @doc false
-  @deprecated "Use String.pad_trailing/3 with a binary padding instead"
-  def ljust(subject, length, pad) when is_integer(pad) and is_integer(length) and length >= 0 do
-    pad(:trailing, subject, length, [<<pad::utf8>>])
   end
 
   @doc ~S"""
@@ -1895,15 +1839,6 @@ defmodule String do
   defp valid_utf8_fast_ascii?(<<_::utf8, rest::bits>>), do: valid_utf8_fast_ascii?(rest)
   defp valid_utf8_fast_ascii?(<<>>), do: true
   defp valid_utf8_fast_ascii?(_), do: false
-
-  @doc false
-  @deprecated "Use String.valid?/1 instead"
-  def valid_character?(string) do
-    case string do
-      <<_::utf8>> -> valid?(string)
-      _ -> false
-    end
-  end
 
   defguardp replace_invalid_ii_of_iii(i, ii)
             when Bitwise.bor(Bitwise.bsl(i, 6), ii) in 32..863 or
@@ -3193,11 +3128,6 @@ defmodule String do
     |> List.myers_difference(graphemes(string2))
     |> Enum.map(fn {kind, chars} -> {kind, IO.iodata_to_binary(chars)} end)
   end
-
-  @doc false
-  @deprecated "Use String.to_charlist/1 instead"
-  @spec to_char_list(t) :: charlist
-  def to_char_list(string), do: String.to_charlist(string)
 
   ## Helpers
 

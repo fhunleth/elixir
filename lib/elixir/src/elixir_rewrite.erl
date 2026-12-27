@@ -227,10 +227,8 @@ inner_inline(ex_to_erl, ?string, to_atom, 1) -> {erlang, binary_to_atom};
 ?inline(?tuple, to_list, 1, erlang, tuple_to_list);
 
 % Defined without macro to avoid conflict with Bitwise named operators
-inner_inline(ex_to_erl, ?bitwise, '~~~', 1) -> {erlang, 'bnot'};
 inner_inline(ex_to_erl, ?bitwise, '&&&', 2) -> {erlang, 'band'};
 inner_inline(ex_to_erl, ?bitwise, '|||', 2) -> {erlang, 'bor'};
-inner_inline(ex_to_erl, ?bitwise, '^^^', 2) -> {erlang, 'bxor'};
 inner_inline(ex_to_erl, ?bitwise, '<<<', 2) -> {erlang, 'bsl'};
 inner_inline(ex_to_erl, ?bitwise, '>>>', 2) -> {erlang, 'bsr'};
 

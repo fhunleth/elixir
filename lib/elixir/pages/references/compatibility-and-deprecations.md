@@ -79,6 +79,9 @@ Elixir may add compatibility to new Erlang/OTP versions on patch releases, such 
 
 ### Policy
 
+This size-focused build omits hard-deprecated functions and macros and explicitly
+deprecated modules. It still supports declaring deprecations in application code.
+
 Elixir deprecations happen in 3 steps:
 
   1. The feature is soft-deprecated. It means both CHANGELOG and documentation must list the feature as deprecated but no warning is effectively emitted by running the code. There is no requirement to soft-deprecate a feature.

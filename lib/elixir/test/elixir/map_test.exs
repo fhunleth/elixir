@@ -302,7 +302,6 @@ defmodule MapTest do
 
   test "implements (almost) all functions in Keyword" do
     assert Keyword.__info__(:functions) -- Map.__info__(:functions) == [
-             delete: 3,
              delete_first: 2,
              get_values: 2,
              keyword?: 1,

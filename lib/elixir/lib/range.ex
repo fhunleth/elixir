@@ -532,12 +532,4 @@ defmodule Range do
   defp normalize(first, last, step) when first == last, do: {first, last, abs(step)}
 
   defp normalize(first, last, step), do: {first, last, step}
-
-  @doc false
-  @deprecated "Pattern match on first..last//step instead"
-  def range?(%{__struct__: Range, first: first, last: last})
-      when is_integer(first) and is_integer(last),
-      do: true
-
-  def range?(_), do: false
 end

@@ -187,7 +187,6 @@ defmodule Registry do
   Note that the registry uses one ETS table plus two ETS tables per partition.
   """
 
-  @keys [:unique, :duplicate, {:duplicate, :key}, {:duplicate, :pid}]
   @all_info -1
   @key_info -2
 
@@ -465,12 +464,6 @@ defmodule Registry do
       compressed,
       spawn_opt
     )
-  end
-
-  @doc false
-  @deprecated "Use Registry.start_link/1 instead"
-  def start_link(keys, name, options \\ []) when keys in @keys and is_atom(name) do
-    start_link([keys: keys, name: name] ++ options)
   end
 
   @doc """

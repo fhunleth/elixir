@@ -91,12 +91,6 @@ defmodule Tuple do
     :erlang.insert_element(index + 1, tuple, value)
   end
 
-  @doc false
-  @deprecated "Use insert_at instead"
-  def append(tuple, value) do
-    :erlang.append_element(tuple, value)
-  end
-
   @doc """
   Removes an element from a tuple.
 

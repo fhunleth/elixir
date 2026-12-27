@@ -1119,12 +1119,6 @@ defmodule Map do
   @spec equal?(map, map) :: boolean
   def equal?(%{} = map1, %{} = map2), do: map1 === map2
 
-  @doc false
-  @deprecated "Use Kernel.map_size/1 instead"
-  def size(map) do
-    map_size(map)
-  end
-
   @doc """
   Returns a map containing only those pairs from `map`
   for which `fun` returns a truthy value.
@@ -1239,11 +1233,5 @@ defmodule Map do
   @spec intersect(map, map, (key, value, value -> value)) :: map
   def intersect(map1, map2, fun) when is_function(fun, 3) do
     :maps.intersect_with(fun, map1, map2)
-  end
-
-  @doc false
-  @deprecated "Use Map.new/2 instead (invoke Map.from_struct/1 before if you have a struct)"
-  def map(map, fun) when is_map(map) do
-    :maps.map(fn k, v -> fun.({k, v}) end, map)
   end
 end

@@ -601,18 +601,6 @@ defmodule IEx do
     IEx.Config.configuration()
   end
 
-  @doc false
-  @deprecated "The functionality is no longer supported"
-  def after_spawn(fun) when is_function(fun) do
-    IEx.Config.after_spawn(fun)
-  end
-
-  @doc false
-  @deprecated "The functionality is no longer supported"
-  def after_spawn do
-    IEx.Config.after_spawn()
-  end
-
   @doc """
   Returns `true` if IEx was started, `false` otherwise.
 

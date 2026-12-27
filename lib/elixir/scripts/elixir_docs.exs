@@ -105,9 +105,7 @@ canonical =
   ],
   skip_code_autolink_to: [
     "Enumerable.List",
-    "Inspect.MapSet",
-    "Macro.Env.fetch_alias/2",
-    "Macro.Env.fetch_macro_alias/2"
+    "Inspect.MapSet"
   ],
   formatters: ["html", "markdown", "epub"],
   groups_for_modules: [
@@ -200,18 +198,6 @@ canonical =
       Macro,
       Macro.Env
     ]
-
-    ## Automatically detected groups
-
-    # Deprecated: [
-    #   Behaviour,
-    #   Dict,
-    #   GenEvent,
-    #   HashDict,
-    #   HashSet,
-    #   Set,
-    #   Supervisor.Spec
-    # ]
   ],
   before_closing_body_tag: fn
     :html ->

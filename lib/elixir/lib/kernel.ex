@@ -6689,16 +6689,6 @@ defmodule Kernel do
   defp regex_unescape_map(:newline), do: true
   defp regex_unescape_map(_), do: false
 
-  @doc false
-  defmacro sigil_R({:<<>>, _meta, [binary]}, options) when is_binary(binary) do
-    IO.warn(
-      "~R/.../ is deprecated, use ~r/.../ instead",
-      Macro.Env.stacktrace(__CALLER__)
-    )
-
-    compile_regex(binary, options)
-  end
-
   defp compile_regex(binary_or_tuple, options) do
     bin_opts = :binary.list_to_bin(options)
 
@@ -7130,15 +7120,5 @@ defmodule Kernel do
     end
 
     :lists.map(escape, tokens)
-  end
-
-  @doc false
-  defmacro to_char_list(arg) do
-    IO.warn(
-      "Kernel.to_char_list/1 is deprecated, use Kernel.to_charlist/1 instead",
-      Macro.Env.stacktrace(__CALLER__)
-    )
-
-    quote(do: Kernel.to_charlist(unquote(arg)))
   end
 end

@@ -51,17 +51,6 @@ defmodule Kernel.ParallelCompiler do
           return_diagnostics: boolean()
         ]
 
-  @doc """
-  Starts a task for parallel compilation.
-  """
-  # TODO: Remove me on Elixir 2.0
-  @deprecated "Use pmap/2 instead"
-  def async(fun) when is_function(fun, 0) do
-    {ref, task} = inner_async(fun)
-    send(task.pid, ref)
-    task
-  end
-
   defp inner_async(fun) do
     case :erlang.get(:elixir_compiler_info) do
       {compiler_pid, file_pid} ->
@@ -293,30 +282,6 @@ defmodule Kernel.ParallelCompiler do
           | {:error, [error] | [Code.diagnostic(:error)], [warning] | info()}
   def require(files, options \\ []) when is_list(options) do
     spawn_workers(files, :require, options)
-  end
-
-  @doc false
-  @deprecated "Use Code.print_diagnostic/2 instead"
-  def print_warning({file, location, warning}) do
-    :elixir_errors.print_warning(location, file, warning)
-  end
-
-  @doc false
-  @deprecated "Use Kernel.ParallelCompiler.compile/2 instead"
-  def files(files, options \\ []) when is_list(options) do
-    case spawn_workers(files, :compile, options) do
-      {:ok, modules, _} -> modules
-      {:error, _, _} -> exit({:shutdown, 1})
-    end
-  end
-
-  @doc false
-  @deprecated "Use Kernel.ParallelCompiler.compile_to_path/2 instead"
-  def files_to_path(files, path, options \\ []) when is_binary(path) and is_list(options) do
-    case spawn_workers(files, {:compile, path}, options) do
-      {:ok, modules, _} -> modules
-      {:error, _, _} -> exit({:shutdown, 1})
-    end
   end
 
   defp spawn_workers(files, output, options) do
