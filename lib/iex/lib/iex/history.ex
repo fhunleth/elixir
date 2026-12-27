@@ -31,10 +31,8 @@ defmodule IEx.History do
   Enumerates over all items in the history starting from the oldest one and
   applies `fun` to each one in turn.
   """
-  def each(%History{} = state, fun) do
-    state
-    |> to_list()
-    |> Enum.each(fun)
+  def each(%History{queue: q}, fun) do
+    :lists.foreach(fun, :queue.to_list(q))
   end
 
   @doc """
@@ -42,16 +40,14 @@ defmodule IEx.History do
 
   If `n` < 0, the count starts from the most recent item and goes back in time.
   """
-  # Traverses the queue front-to-back if the index is positive.
   def nth(%History{queue: q, size: size, start: start}, n)
       when n - start >= 0 and n - start < size do
-    get_nth(q, n - start)
+    :lists.nth(n - start + 1, :queue.to_list(q))
   end
 
-  # Traverses the queue back-to-front if the index is negative.
   def nth(%History{queue: q, size: size}, n)
       when n < 0 and size + n >= 0 do
-    get_nth(:queue.reverse(q), abs(n) - 1)
+    :lists.nth(size + n + 1, :queue.to_list(q))
   end
 
   def nth(%History{size: 0}, n) do
@@ -63,14 +59,9 @@ defmodule IEx.History do
             "(or use negative numbers to look from the end)"
   end
 
-  defp get_nth(q, 0), do: :queue.head(q)
-  defp get_nth(q, n) when n > 0, do: get_nth(:queue.tail(q), n - 1)
-
   defp append(%{queue: q, size: size} = state, item) do
     %{state | queue: :queue.in(item, q), size: size + 1}
   end
-
-  defp to_list(%{queue: q}), do: :queue.to_list(q)
 
   # Based on https://github.com/erlang/otp/blob/7dcccee4371477e983f026db9e243cb66900b1ef/lib/stdlib/src/shell.erl#L1401
   defp collect_garbage() do
@@ -108,29 +99,8 @@ defmodule IEx.History do
 
   # Checks val and each of its elements (if it is a list or a tuple)
   # recursively to see if it has any large binaries (outside of the heap).
-  defp has_binary(val) do
-    try do
-      has_bin(val)
-    catch
-      :throw, :found -> true
-    end
-  end
-
-  defp has_bin(val) when is_tuple(val), do: has_bin(val, tuple_size(val) - 1)
-
-  defp has_bin([head | tail]) do
-    has_bin(head)
-    has_bin(tail)
-  end
-
-  defp has_bin(val) when byte_size(val) > 64, do: throw(:found)
-
-  defp has_bin(_), do: false
-
-  defp has_bin(_, -1), do: false
-
-  defp has_bin(tuple, index) do
-    has_bin(elem(tuple, index))
-    has_bin(tuple, index - 1)
-  end
+  defp has_binary(val) when is_tuple(val), do: has_binary(Tuple.to_list(val))
+  defp has_binary([head | tail]), do: has_binary(head) or has_binary(tail)
+  defp has_binary(val) when byte_size(val) > 64, do: true
+  defp has_binary(_), do: false
 end

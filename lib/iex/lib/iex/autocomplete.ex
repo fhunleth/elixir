@@ -5,39 +5,9 @@
 defmodule IEx.Autocomplete do
   @moduledoc false
 
-  @bitstring_modifiers [
-    %{kind: :variable, name: "big"},
-    %{kind: :variable, name: "binary"},
-    %{kind: :variable, name: "bitstring"},
-    %{kind: :variable, name: "integer"},
-    %{kind: :variable, name: "float"},
-    %{kind: :variable, name: "little"},
-    %{kind: :variable, name: "native"},
-    %{kind: :variable, name: "signed"},
-    %{kind: :export, name: "size", arity: 1},
-    %{kind: :export, name: "unit", arity: 1},
-    %{kind: :variable, name: "unsigned"},
-    %{kind: :variable, name: "utf8"},
-    %{kind: :variable, name: "utf16"},
-    %{kind: :variable, name: "utf32"}
-  ]
-
-  block_keywords =
-    for block_keyword <- ~w(do end after catch else rescue) do
-      %{kind: :block_keyword, name: block_keyword}
-    end
-
-  binary_operators =
-    for operator <-
-          ["**", "*", "/", "+", "-", "++", "--", "+++", "---", "..", "<>"] ++
-            ["in", "not in", "|>", "<<<", ">>>", "<<~", "~>>", "<~", "~>", "<~>"] ++
-            ["<", ">", "<=", ">=", "==", "!=", "=~", "===", "!=="] ++
-            ["&&", "&&&", "and", "||", "|||", "or"] ++
-            ["=", "=>", "|", "::", "when", "<-", "\\\\"] do
-      %{kind: :export, name: operator, arity: 2}
-    end
-
-  @block_keyword_or_binary_operator block_keywords ++ Enum.sort(binary_operators)
+  @bitstring_modifiers "big binary bitstring integer float little native signed size unit unsigned utf8 utf16 utf32"
+  @block_keywords "do end after catch else rescue"
+  @binary_operators "**,*,/,+,-,++,--,+++,---,..,<>,in,not in,|>,<<<,>>>,<<~,~>>,<~,~>,<~>,<,>,<=,>=,==,!=,=~,===,!==,&&,&&&,and,||,|||,or,=,=>,|,::,when,<-,\\\\"
 
   @alias_only_atoms ~w(alias import require)a
   @alias_only_charlists ~w(alias import require)c
@@ -81,7 +51,14 @@ defmodule IEx.Autocomplete do
         expand_erlang_modules(List.to_string(unquoted_atom))
 
       {:block_keyword_or_binary_operator, hint} ->
-        filter_and_format_expansion(@block_keyword_or_binary_operator, List.to_string(hint))
+        keywords =
+          for name <- String.split(@block_keywords), do: %{kind: :block_keyword, name: name}
+
+        operators =
+          for name <- @binary_operators |> :binary.split(",", [:global]) |> Enum.sort(),
+              do: %{kind: :export, name: name, arity: 2}
+
+        filter_and_format_expansion(keywords ++ operators, List.to_string(hint))
 
       expansion when helper == ?b ->
         expand_typespecs(expansion, shell, &get_module_callbacks/1)
@@ -371,7 +348,12 @@ defmodule IEx.Autocomplete do
           |> String.split("-")
 
         @bitstring_modifiers
-        |> Enum.filter(&(String.starts_with?(&1.name, hint) and &1.name not in existing))
+        |> String.split()
+        |> Enum.filter(&(String.starts_with?(&1, hint) and &1 not in existing))
+        |> Enum.map(fn
+          name when name in ["size", "unit"] -> %{kind: :export, name: name, arity: 1}
+          name -> %{kind: :variable, name: name}
+        end)
         |> format_expansion(hint)
 
       _ ->
