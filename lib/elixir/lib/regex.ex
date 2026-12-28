@@ -3,8 +3,6 @@
 # SPDX-FileCopyrightText: 2012 Plataformatec
 
 defmodule Regex do
-  # TODO: Remove the "Starting from Erlang/OTP 28" part in the Modifiers'
-  #       section once Erlang/OTP 28+ is exclusively supported.
   @moduledoc ~S"""
   Provides regular expressions for Elixir.
 
@@ -35,6 +33,9 @@ defmodule Regex do
   compare those directly:
 
       ~r/(?<foo>.)(?<bar>.)/.source == ~r/(?<foo>.)(?<bar>.)/.source
+
+  Compiled patterns from Erlang/OTP 27 and earlier are not supported.
+  Rebuild any modules that embed them.
 
   ## Escapes
 
@@ -86,13 +87,13 @@ defmodule Regex do
       * `(*CRLF)` - carriage return, followed by line feed
       * `(*ANYCRLF)` - any of the three above
       * `(*ANY)` - all Unicode newline sequences
-      * `(*NUL)` - the NUL character (binary zero) (from Erlang/OTP 28)
+      * `(*NUL)` - the NUL character (binary zero)
 
     * `:multiline` (m) - causes `^` and `$` to mark the beginning and end of
       each line; use `\A` and `\z` to match the end or beginning of the string
 
     * `:extended` (x) - whitespace characters are ignored except when escaped
-      or within `[..]`, and allow `#` to delimit comments. Since Erlang/OTP 28,
+      or within `[..]`, and `#` delimits comments.
       U+0085, U+200E, U+200F, U+2028, and U+2029 are also ignored. Without
       `:unicode`, this means the byte `0x85` is ignored even when it is part
       of a multibyte UTF-8 character (such as "ą" or "х"), so always enable
@@ -107,9 +108,6 @@ defmodule Regex do
     * `:export` (E) (since Elixir 1.19.3) - uses an exported pattern
       which can be shared across nodes or passed through config, at the cost of a runtime
       overhead to re-import it every time it is executed.
-      This modifier only has an effect starting on Erlang/OTP 28, and it is ignored
-      on older versions (i.e. `~r/foo/E == ~r/foo/`). This is because patterns cannot
-      and do not need to be exported in order to be shared in these versions.
 
   ## Captures
 
@@ -291,8 +289,6 @@ defmodule Regex do
 
   This means it will lose the ability to be sent across nodes or passed through config,
   but will be faster since it won't need to be imported on the fly every time it is executed.
-
-  Exported regexes only exist on OTP 28, so this has no effect on older versions.
 
   ## Examples
 
@@ -620,8 +616,8 @@ defmodule Regex do
     end
   end
 
-  defp safe_run(regex, string, options) do
-    case do_run(regex, string, [:report_errors | options]) do
+  defp safe_run(%Regex{re_pattern: re_pattern} = regex, string, options) do
+    case :re.run(string, maybe_import_pattern(re_pattern), [:report_errors | options]) do
       {:error, reason} ->
         raise SystemLimitError,
               "regex #{inspect(regex)} could not complete the match because it " <>
@@ -632,20 +628,6 @@ defmodule Regex do
     end
   end
 
-  defp do_run(%Regex{re_pattern: re_pattern} = regex, string, options) do
-    # TODO: Remove me when Erlang/OTP 28+ is required
-    # This allows regexes precompiled on Erlang/OTP 27- to work on Erlang/OTP 28+
-    with {:re_pattern, _, _, _, <<_::bitstring>>} <- re_pattern,
-         true <- :erlang.system_info(:otp_release) >= [?2, ?8] do
-      %Regex{source: source, opts: compile_opts} = regex
-      :re.run(string, source, compile_opts ++ options)
-    else
-      _ -> :re.run(string, maybe_import_pattern(re_pattern), options)
-    end
-  end
-
-  @compile {:inline, maybe_import_pattern: 1}
-  @compile {:no_warn_undefined, {:re, :import, 1}}
   defp maybe_import_pattern({:re_exported_pattern, _, _, _, _} = exported),
     do: :re.import(exported)
 
@@ -1013,8 +995,7 @@ defmodule Regex do
     escape_char(rest, length, original, char)
   end
 
-  # U+0085, U+200E, U+200F, U+2028, and U+2029 are ignored in extended mode
-  # since Erlang/OTP 28 (PCRE2), so we escape them too
+  # U+0085, U+200E, U+200F, U+2028, and U+2029 are ignored in extended mode.
   defp escape(<<0xC2, 0x85, rest::binary>>, length, original) do
     escape_char(rest, length, original, <<0xC2, 0x85>>)
   end
@@ -1080,53 +1061,23 @@ defmodule Regex do
     translate_options(t, [:ungreedy | acc])
   end
 
-  defp translate_options(<<?E, t::binary>>, acc) do
-    # on OTP 27-, the E modifier is a no-op since the feature doesn't exist but isn't needed
-    # (regexes aren't using references and can be shared across nodes or stored in config)
-    # TODO: remove this check on Erlang/OTP 28+ and update docs
-    case Code.ensure_loaded?(:re) and function_exported?(:re, :import, 1) do
-      true -> translate_options(t, [:export | acc])
-      false -> translate_options(t, acc)
-    end
-  end
-
+  defp translate_options(<<?E, t::binary>>, acc), do: translate_options(t, [:export | acc])
   defp translate_options(<<>>, acc), do: acc
   defp translate_options(t, _acc), do: {:error, t}
 
   @doc false
   def __escape__(%{__struct__: Regex} = regex) do
-    # OTP 28.0 introduced refs in patterns, which can't be used in AST anymore
-    # OTP 28.1 introduced :re.import/1 which allows us to work with pre-compiled binaries again
-
     pattern_ast =
-      cond do
-        # TODO: Remove this when we require Erlang/OTP 28+
-        # Before OTP 28.0, patterns did not contain any refs and could be safely be escaped
-        :erlang.system_info(:otp_release) < [?2, ?8] ->
-          Macro.escape(regex.re_pattern)
+      if :export in regex.opts do
+        Macro.escape(regex.re_pattern)
+      else
+        # Native patterns contain references, which cannot be escaped into AST.
+        {:ok, exported} = :re.compile(regex.source, [:export | regex.opts])
 
-        :lists.member(:export, regex.opts) ->
-          Macro.escape(regex.re_pattern)
-
-        # OTP 28.1+ introduced the ability to export and import regexes from compiled binaries
-        Code.ensure_loaded?(:re) and function_exported?(:re, :import, 1) ->
-          {:ok, exported} = :re.compile(regex.source, [:export] ++ regex.opts)
-
-          quote do
-            Regex.__import_pattern__(unquote(Macro.escape(exported)))
-          end
-          # we now that the Regex module is defined at this stage, so this macro can be safely called
-          |> Macro.update_meta(&([required: true] ++ &1))
-
-        # TODO: Remove this when we require Erlang/OTP 28.1+
-        # OTP 28.0 works in degraded mode performance-wise, we need to recompile from the source
-        true ->
-          quote do
-            {:ok, pattern} =
-              :re.compile(unquote(Macro.escape(regex.source)), unquote(Macro.escape(regex.opts)))
-
-            pattern
-          end
+        quote do
+          Regex.__import_pattern__(unquote(Macro.escape(exported)))
+        end
+        |> Macro.update_meta(&[{:required, true} | &1])
       end
 
     quote do

@@ -21,14 +21,10 @@ defmodule RegexTest do
       assert @regex.re_pattern == :erlang.binary_to_term(@bare_regex).re_pattern
     end
 
-    if System.otp_release() >= "28" do
-      assert ModAttr.regex().re_pattern != ModAttr.bare_regex().re_pattern
-    else
-      assert ModAttr.regex().re_pattern == ModAttr.bare_regex().re_pattern
-    end
+    assert ModAttr.regex().re_pattern != ModAttr.bare_regex().re_pattern
+    assert Regex.match?(ModAttr.regex(), "example")
   end
 
-  @tag :re_import
   test "module attribute in match context" do
     assert_raise(
       ArgumentError,
@@ -52,7 +48,6 @@ defmodule RegexTest do
     assert Regex.match?(~r/^b$/m, "a\nb\nc")
   end
 
-  @tag :re_import
   test "export" do
     # exported patterns have no structs, so these are structurally equal
     assert ~r/foo/E == Regex.compile!("foo", [:export])
@@ -64,6 +59,17 @@ defmodule RegexTest do
     assert Regex.run(~r/e/E, "abcd") == nil
 
     assert Regex.names(~r/(?<FOO>foo)/E) == ["FOO"]
+  end
+
+  test "exported module attribute in match context" do
+    defmodule ExportedModAttr do
+      @regex ~r/example/E
+      def example?(@regex), do: true
+      def example?(_), do: false
+    end
+
+    assert ExportedModAttr.example?(~r/example/E)
+    refute ExportedModAttr.example?(~r/other/E)
   end
 
   test "precedence" do
