@@ -598,8 +598,7 @@ defmodule Protocol do
     types = Enum.sort(types)
 
     with {:ok, any, definitions, checker, compile_info} <- beam_protocol(protocol),
-         {:ok, definitions, checker} <-
-           consolidate(protocol, any, definitions, checker, types),
+         {:ok, definitions} <- consolidate(protocol, any, definitions, types),
          do: compile(definitions, checker, any, compile_info)
   end
 
@@ -617,7 +616,9 @@ defmodule Protocol do
             checker =
               with true <- is_binary(checker),
                    {@elixir_checker_version, contents} <- :erlang.binary_to_term(checker) do
-                contents
+                Map.update!(contents, :exports, fn exports ->
+                  Enum.map(exports, fn {fa, info} -> {fa, Map.delete(info, :sig)} end)
+                end)
               else
                 _ -> nil
               end
@@ -642,8 +643,8 @@ defmodule Protocol do
     end
   end
 
-  # Consolidate the protocol for faster implementations and fine-grained type information.
-  defp consolidate(protocol, fallback_to_any?, definitions, checker, types) do
+  # Consolidate the protocol for faster dispatch.
+  defp consolidate(protocol, fallback_to_any?, definitions, types) do
     case List.keytake(definitions, {:__protocol__, 1}, 0) do
       {protocol_def, definitions} ->
         types = if fallback_to_any?, do: types, else: List.delete(types, Any)
@@ -673,30 +674,7 @@ defmodule Protocol do
 
         definitions = [protocol_def, select_impl, dispatch_impl, select_struct] ++ definitions
 
-        checker =
-          if checker do
-            update_in(checker.exports, fn exports ->
-              signatures =
-                new_signatures(
-                  definitions,
-                  protocol_funs,
-                  protocol,
-                  types,
-                  structs,
-                  fallback_to_any?
-                )
-
-              for {fun, info} <- exports do
-                if sig = Map.get(signatures, fun) do
-                  {fun, %{info | sig: sig}}
-                else
-                  {fun, info}
-                end
-              end
-            end)
-          end
-
-        {:ok, definitions, checker}
+        {:ok, definitions}
 
       nil ->
         {:error, :not_a_protocol}
@@ -717,65 +695,6 @@ defmodule Protocol do
       {entry, definitions} ->
         {entry, definitions}
     end
-  end
-
-  defp new_signatures(definitions, protocol_funs, protocol, types, structs, fallback_to_any?) do
-    alias Module.Types.Descr
-    types_minus_any = List.delete(types, Any)
-
-    clauses =
-      Enum.map(types_minus_any, fn impl ->
-        {[Module.Types.Of.impl(impl, :open)], Descr.atom([__concat__(protocol, impl)])}
-      end)
-
-    {domain, impl_for, impl_for!} =
-      case clauses do
-        [] ->
-          if fallback_to_any? do
-            clauses = [{[Descr.term()], Descr.atom([__concat__(protocol, Any)])}]
-            {Descr.term(), clauses, clauses}
-          else
-            {Descr.none(), [{[Descr.term()], Descr.atom([nil])}],
-             [{[Descr.none()], Descr.none()}]}
-          end
-
-        _ ->
-          structs_domain =
-            case structs do
-              [] -> Descr.none()
-              _ -> Descr.open_map(__struct__: {Descr.atom(structs), false})
-            end
-
-          domain =
-            Enum.reduce(types_minus_any -- structs, structs_domain, fn impl, acc ->
-              Descr.opt_union(Module.Types.Of.impl(impl, :open), acc)
-            end)
-
-          not_domain = Descr.opt_negation(domain)
-
-          if fallback_to_any? do
-            clauses =
-              clauses ++ [{[not_domain], Descr.atom([__concat__(protocol, Any)])}]
-
-            {Descr.term(), clauses, clauses}
-          else
-            {domain, clauses ++ [{[not_domain], Descr.atom([nil])}], clauses}
-          end
-      end
-
-    new_signatures =
-      for {{_fun, arity} = fun_arity, :def, _, _} <- definitions,
-          fun_arity in protocol_funs do
-        rest = List.duplicate(Descr.term(), arity - 1)
-        {fun_arity, {:strong, nil, [{[domain | rest], Descr.dynamic()}]}}
-      end
-
-    Map.new(
-      [
-        {{:impl_for, 1}, {:strong, [Descr.term()], impl_for}},
-        {{:impl_for!, 1}, {:strong, [domain], impl_for!}}
-      ] ++ new_signatures
-    )
   end
 
   defp get_protocol_functions({_name, _kind, _meta, clauses}) do

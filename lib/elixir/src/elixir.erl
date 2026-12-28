@@ -94,7 +94,6 @@ start(_Type, _Args) ->
     {erlc_options, []},
     {ignore_already_consolidated, false},
     {ignore_module_conflict, false},
-    {infer_signatures, [elixir]},
     {module_definition, compiled},
     {no_warn_undefined, []},
     {on_undefined_variable, raise},

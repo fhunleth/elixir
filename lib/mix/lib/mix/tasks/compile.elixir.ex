@@ -72,8 +72,8 @@ defmodule Mix.Tasks.Compile.Elixir do
       (in seconds) to `N` (see the docs for `Kernel.ParallelCompiler.compile/2`)
     * `--long-verification-threshold N` - sets the "long verification" threshold
       (in seconds) to `N` (see the docs for `Kernel.ParallelCompiler.compile/2`)
-    * `--no-verification` - disables code verification, such as unused functions,
-      deprecation warnings, and type checking. It must be used solely for debugging
+    * `--no-verification` - disables code verification, such as warnings for
+      undefined or deprecated remote calls. It must be used solely for debugging
       alongside `MIX_DEBUG=1`
     * `--no-check-cwd` - (since v1.19.2) Elixir stores absolute paths in .beam files,
       which means that relocating the project root triggers a full build. Pass this option
@@ -134,11 +134,10 @@ defmodule Mix.Tasks.Compile.Elixir do
 
     manifest = manifest()
 
-    # Infer signatures should not trigger a full recompile but it does trigger rechecking
-    {infer_signatures, base} =
+    base =
       (project[:elixirc_options] || [])
       |> xref_exclude_opts(project)
-      |> Keyword.pop(:infer_signatures, true)
+      |> Keyword.delete(:infer_signatures)
 
     # Debug info and docs given via the command line affect how artifacts are generated
     {artifact_opts, opts} = Keyword.split(opts, [:debug_info, :docs])
@@ -152,7 +151,6 @@ defmodule Mix.Tasks.Compile.Elixir do
       |> Keyword.merge(opts)
       |> tracers_opts(tracers)
       |> profile_opts()
-      |> Keyword.put(:infer_signatures, infer_signatures(infer_signatures))
 
     opts =
       if "--no-protocol-consolidation" in args do
@@ -190,36 +188,6 @@ defmodule Mix.Tasks.Compile.Elixir do
   def clean do
     dest = Mix.Project.compile_path()
     Mix.Compilers.Elixir.clean(manifest(), dest)
-  end
-
-  defp infer_signatures(list) when is_list(list), do: :lists.usort([:elixir | list])
-
-  defp infer_signatures(false) do
-    false
-  end
-
-  defp infer_signatures(true) do
-    project = Mix.Project.get!()
-
-    properties =
-      if function_exported?(project, :application, 0), do: project.application(), else: []
-
-    extra_apps =
-      for tuple_or_atom <-
-            Keyword.get(properties, :included_applications, []) ++
-              Keyword.get(properties, :extra_applications, []) do
-        case tuple_or_atom do
-          {app, _} -> app
-          app when is_atom(app) -> app
-        end
-      end
-
-    deps_apps =
-      for %{app: app, opts: opts} <- Mix.Dep.cached(),
-          Keyword.get(opts, :app, true),
-          do: app
-
-    :lists.usort([:elixir | extra_apps] ++ deps_apps)
   end
 
   # Run this operation in compile.elixir as the compiler can be called directly

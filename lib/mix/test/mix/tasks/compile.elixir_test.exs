@@ -285,7 +285,7 @@ defmodule Mix.Tasks.Compile.ElixirTest do
     Application.delete_env(:sample, :foo, persistent: true)
   end
 
-  test "recompiles when infer signature changes" do
+  test "ignores the former infer_signatures option" do
     in_fixture("no_mixfile", fn ->
       Mix.Project.push(MixTest.Case.Sample)
 
@@ -307,10 +307,10 @@ defmodule Mix.Tasks.Compile.ElixirTest do
 
       Mix.ProjectStack.merge_config(elixirc_options: [infer_signatures: [:elixir, :logger]])
       File.touch!("_build/dev/lib/sample/.mix/compile.elixir", @old_time)
-      assert Mix.Tasks.Compile.Elixir.run(["--verbose"]) == {:ok, []}
+      assert Mix.Tasks.Compile.Elixir.run(["--verbose"]) == {:noop, []}
       refute_received {:mix_shell, :info, ["Compiled lib/a.ex"]}
       refute_received {:mix_shell, :info, ["Compiled lib/b.ex"]}
-      assert mtime("_build/dev/lib/sample/.mix/compile.elixir") > @old_time
+      assert mtime("_build/dev/lib/sample/.mix/compile.elixir") == @old_time
     end)
   end
 
@@ -2488,21 +2488,31 @@ defmodule Mix.Tasks.Compile.ElixirTest do
         end
 
         defmodule Compile.Protocol.LocalCaller do
+          @after_verify __MODULE__
           def run, do: Compile.Protocol.foo(1, 2)
+          def __after_verify__(__MODULE__), do: IO.puts(:stderr, "verified local caller")
         end
         """)
 
         File.write!("lib/caller.ex", """
         defmodule Compile.Protocol.Caller do
+          @after_verify __MODULE__
           def run, do: Compile.Protocol.foo(1, 2)
+          def __after_verify__(__MODULE__), do: IO.puts(:stderr, "verified external caller")
         end
         """)
 
-        message = "the Compile.Protocol protocol was not yet implemented for any type"
+        assert_callers_verified = fn ->
+          output =
+            capture_io(:stderr, fn ->
+              assert Mix.Tasks.Compile.Elixir.run([]) == {:ok, []}
+            end)
 
-        assert capture_io(:stderr, fn ->
-                 assert {:ok, [_, _]} = Mix.Tasks.Compile.Elixir.run([])
-               end) =~ message
+          assert output =~ "verified local caller"
+          assert output =~ "verified external caller"
+        end
+
+        assert_callers_verified.()
 
         purge_protocol(Compile.Protocol)
         mark_as_old!("_build/dev/lib/sample/consolidated/Elixir.Compile.Protocol.beam")
@@ -2514,7 +2524,7 @@ defmodule Mix.Tasks.Compile.ElixirTest do
         end
         """)
 
-        assert Mix.Tasks.Compile.Elixir.run([]) == {:ok, []}
+        assert_callers_verified.()
         purge_protocol(Compile.Protocol)
         assert Mix.Tasks.Compile.Elixir.run([]) == {:noop, []}
 
@@ -2524,9 +2534,7 @@ defmodule Mix.Tasks.Compile.ElixirTest do
         # Delete a local implementation, which verifies the caller again
         File.rm!("lib/impl.ex")
 
-        assert capture_io(:stderr, fn ->
-                 assert {:ok, [_, _]} = Mix.Tasks.Compile.Elixir.run([])
-               end) =~ message
+        assert_callers_verified.()
 
         purge_protocol(Compile.Protocol)
 

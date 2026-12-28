@@ -65,13 +65,13 @@ defmodule Module.ParallelChecker do
   @doc """
   Spawns a process that runs the parallel checker.
   """
-  def spawn({pid, {checker, table}}, module, module_map, signatures, beam_location, log) do
+  def spawn({pid, {checker, table}}, module, module_map, beam_location, log) do
     # Protocols may have been consolidated. So if we know their beam location,
     # we discard their module map on purpose and start from file.
     if beam_location != [] and Keyword.has_key?(module_map.attributes, :__protocol__) do
       spawn_and_register_cache(pid, checker, table, module, List.to_string(beam_location), log)
     else
-      {mode, module_tuple} = cache_from_module_map(table, module_map, signatures)
+      {mode, module_tuple} = cache_from_module_map(table, module_map)
       ref = make_ref()
       spawned = spawn_checker(ref, pid, checker, table, module, module_tuple, log)
       register_cache_and_checker(checker, mode, module, spawned, ref)
@@ -220,94 +220,6 @@ defmodule Module.ParallelChecker do
     {warnings, errors}
   end
 
-  @doc """
-  Infers the signatures of the given `{module, path}` pairs again
-  and writes their updated checker chunks to disk.
-
-  This must be called before `verify/2`, so the new signatures are used.
-  All modules are inferred before any of them is written, so their
-  results do not depend on each other. If a `timestamp` is given, it
-  becomes the modification time of the written files.
-  """
-  @spec reinfer(cache(), [{module(), Path.t()}], term()) :: :ok
-  def reinfer(cache, modules_paths, timestamp \\ nil)
-  def reinfer(_cache, [], _timestamp), do: :ok
-
-  def reinfer(cache, modules_paths, timestamp) do
-    modules_paths
-    |> Task.async_stream(fn {module, path} -> reinfer_module({self(), cache}, module, path) end,
-      ordered: false,
-      timeout: :infinity
-    )
-    # Get all results first to avoid writing files
-    # while we are still doing inference
-    |> Enum.flat_map(fn {:ok, result} -> result end)
-    |> Enum.each(fn {path, binary} ->
-      File.write!(path, binary, [:raw])
-      if timestamp, do: File.touch!(path, timestamp)
-    end)
-  end
-
-  defp reinfer_module(cache, module, path) do
-    with {:ok, binary} <- File.read(path),
-         {:ok, ^module, chunks} <- :beam_lib.all_chunks(binary),
-         {_, chunk} <- List.keyfind(chunks, ~c"ExCk", 0),
-         {@elixir_checker_version, %{exports: exports} = contents} <-
-           :erlang.binary_to_term(chunk),
-         # Protocols are not inferred, their signatures come from consolidation
-         false <- Map.get(contents, :mode) == :protocol do
-      signatures =
-        case reinfer_signatures(cache, module, List.keyfind(chunks, ~c"Dbgi", 0)) do
-          {:ok, signatures} ->
-            signatures
-
-          :error ->
-            if Enum.any?(exports, fn {_, info} -> Map.get(info, :sig, :none) != :none end) do
-              IO.warn(
-                "cannot infer the signatures of #{inspect(module)} again because it " <>
-                  "was compiled without debug info, its signatures will be discarded",
-                []
-              )
-            end
-
-            %{}
-        end
-
-      exports =
-        for {fun_arity, info} <- exports do
-          {fun_arity, %{info | sig: Map.get(signatures, fun_arity, :none)}}
-        end
-
-      if exports == contents.exports do
-        []
-      else
-        contents = %{contents | exports: exports}
-        [{"ExCk", new_chunk}] = :elixir_erl.checker_chunk(contents, [:deterministic])
-
-        {:ok, new_binary} =
-          chunks
-          |> List.keyreplace(~c"ExCk", 0, {~c"ExCk", new_chunk})
-          |> :beam_lib.build_module()
-
-        [{path, new_binary}]
-      end
-    else
-      _ -> []
-    end
-  end
-
-  defp reinfer_signatures(cache, module, {_, dbgi}) do
-    with {:debug_info_v1, backend, data} <- :erlang.binary_to_term(dbgi),
-         {:ok, %{file: file, attributes: attributes, definitions: definitions}} <-
-           backend.debug_info(:elixir_v1, module, data, []) do
-      {:ok, Module.Types.infer_signatures(module, file, attributes, definitions, cache)}
-    else
-      _ -> :error
-    end
-  end
-
-  defp reinfer_signatures(_cache, _module, false), do: :error
-
   defp collect_results(0, warnings, errors, _device) do
     {warnings, errors}
   end
@@ -339,30 +251,20 @@ defmodule Module.ParallelChecker do
   the cache. If the module does not exist return `:badmodule`,
   or if the function does not exist return `{:badfunction, mode}`.
   """
-  @spec fetch_export(cache(), module(), atom(), arity(), boolean()) ::
-          {:ok, mode(), binary() | nil, {:infer, [term()] | nil, [term()]} | :none}
-          | :badmodule
-          | {:badfunction, mode()}
-  def fetch_export({checker, table}, module, fun, arity, force?) do
+  @spec fetch_export(cache(), module(), atom(), arity()) ::
+          {:ok, mode(), binary() | nil} | :badmodule | {:badfunction, mode()}
+  def fetch_export({checker, table} = cache, module, fun, arity) do
     case :ets.lookup(table, module) do
-      [] ->
-        if force? do
-          cache_module({checker, table}, module)
-          fetch_export({checker, table}, module, fun, arity, false)
-        else
-          :badmodule
-        end
-
-      [{_key, :uncached}] ->
+      missing when missing == [] or missing == [{module, :uncached}] ->
         cache_module({checker, table}, module)
-        fetch_export({checker, table}, module, fun, arity, false)
+        fetch_export(cache, module, fun, arity)
 
       [{_key, :not_found}] ->
         :badmodule
 
       [{_key, mode}] ->
         case :ets.lookup(table, {module, {fun, arity}}) do
-          [{_key, reason, signature}] -> {:ok, mode, reason, signature}
+          [{_key, reason}] -> {:ok, mode, reason}
           [] -> {:badfunction, mode}
         end
     end
@@ -371,7 +273,7 @@ defmodule Module.ParallelChecker do
   ## Module checking
 
   defp check_module(module_tuple, cache, log, profile) do
-    {module, file, line, definitions, no_warn_undefined, behaviours, impls, attrs, after_verify} =
+    {module, file, line, definitions, no_warn_undefined, behaviours, impls, after_verify} =
       module_tuple
 
     behaviour_warnings =
@@ -384,13 +286,13 @@ defmodule Module.ParallelChecker do
         definitions
       )
 
-    type_warnings =
+    export_warnings =
       profile(module, profile, fn ->
-        Module.Types.warnings(module, file, attrs, definitions, no_warn_undefined, cache)
+        Module.Checker.warnings(module, file, definitions, no_warn_undefined, cache)
       end)
 
     {warnings, errors} =
-      type_warnings
+      export_warnings
       |> Kernel.++(behaviour_warnings)
       |> group_diagnostics()
       |> emit_diagnostics(file, log)
@@ -428,10 +330,7 @@ defmodule Module.ParallelChecker do
       |> extract_no_warn_undefined()
       |> merge_compiler_no_warn_undefined()
 
-    attributes = Keyword.take(attributes, [:__protocol__, :__impl__])
-
-    {module, file, line, definitions, no_warn_undefined, behaviours, impls, attributes,
-     after_verify}
+    {module, file, line, definitions, no_warn_undefined, behaviours, impls, after_verify}
   end
 
   defp extract_no_warn_undefined(compile_opts) do
@@ -553,14 +452,14 @@ defmodule Module.ParallelChecker do
               true ->
                 {mode, exports} = info_exports(module)
                 deprecated = info_deprecated(module)
-                cache_info(table, module, exports, deprecated, %{})
+                cache_info(table, module, exports, deprecated)
                 mode
 
               false ->
                 # Or load exports from chunk
                 with {^module, binary, _filename} <- object_code,
                      {:ok, {^module, [exports: exports]}} <- :beam_lib.chunks(binary, [:exports]) do
-                  cache_info(table, module, exports, %{}, %{})
+                  cache_info(table, module, exports, %{})
                   :erlang
                 else
                   _ -> :not_found
@@ -594,34 +493,25 @@ defmodule Module.ParallelChecker do
     if Keyword.has_key?(attributes, :__protocol__), do: :protocol, else: :elixir
   end
 
-  defp cache_from_module_map(table, map, signatures) do
+  defp cache_from_module_map(table, map) do
     exports =
       behaviour_exports(map) ++
         for({function, :def, _meta, _clauses} <- map.definitions, do: function)
 
-    cache_info(table, map.module, exports, Map.new(map.deprecated), signatures)
+    cache_info(table, map.module, exports, Map.new(map.deprecated))
     {elixir_mode(map.attributes), module_map_to_module_tuple(map)}
   end
 
-  defp cache_info(table, module, exports, deprecated, sigs) do
+  defp cache_info(table, module, exports, deprecated) do
     Enum.each(exports, fn fa ->
       reason = Map.get(deprecated, fa)
-      :ets.insert(table, {{module, fa}, reason, Map.get(sigs, fa, :none)})
+      :ets.insert(table, {{module, fa}, reason})
     end)
   end
 
   defp cache_chunk(table, module, contents) do
-    Enum.each(contents.exports, fn {{fun, arity}, info} ->
-      sig =
-        case info do
-          %{sig: {key, _, _} = sig} when key in [:infer, :strong] -> sig
-          _ -> :none
-        end
-
-      :ets.insert(
-        table,
-        {{module, {fun, arity}}, Map.get(info, :deprecated), sig}
-      )
+    Enum.each(contents.exports, fn {fa, info} ->
+      :ets.insert(table, {{module, fa}, Map.get(info, :deprecated)})
     end)
 
     Map.get(contents, :mode, :elixir)
@@ -658,27 +548,6 @@ defmodule Module.ParallelChecker do
 
   def init(options) do
     table = :ets.new(__MODULE__, [:set, :public, {:read_concurrency, true}])
-    # Mark the modules to infer from before replying, so that
-    # fetch_export/5 does not find them missing.
-    case :elixir_config.get(:infer_signatures) do
-      false ->
-        false
-
-      applications ->
-        for application <- applications do
-          case :application.get_key(application, :modules) do
-            {:ok, modules} ->
-              :ets.insert(table, Enum.map(modules, &{&1, :uncached}))
-
-            :undefined ->
-              IO.warn(
-                "cannot infer signatures from #{inspect(application)} because it is not loaded",
-                []
-              )
-          end
-        end
-    end
-
     :proc_lib.init_ack({:ok, {self(), table}})
 
     schedulers =
@@ -820,7 +689,7 @@ defmodule Module.ParallelChecker do
 
     IO.puts(
       :stderr,
-      "[profile] Type checked #{inspect(module)} in #{div(time, 1000)}ms"
+      "[profile] Verified #{inspect(module)} in #{div(time, 1000)}ms"
     )
 
     result

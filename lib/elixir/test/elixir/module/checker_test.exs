@@ -1,0 +1,943 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2021 The Elixir Team
+# SPDX-FileCopyrightText: 2012 Plataformatec
+
+defmodule Module.CheckerTest do
+  use ExUnit.Case
+
+  import ExUnit.CaptureIO
+
+  defp builtin_protocols do
+    [
+      Collectable,
+      Enumerable,
+      IEx.Info,
+      Inspect,
+      JSON.Encoder,
+      List.Chars,
+      String.Chars
+    ]
+  end
+
+  test "built-in protocols" do
+    builtin_protocols =
+      for app <- ~w[eex elixir ex_unit iex logger mix]a,
+          Application.ensure_loaded(app),
+          module <- Application.spec(app, :modules),
+          Code.ensure_loaded(module),
+          function_exported?(module, :__protocol__, 1),
+          do: module
+
+    # If this test fails, update:
+    # * lib/elixir/scripts/elixir_docs.ex
+    assert Enum.sort(builtin_protocols) == builtin_protocols()
+  end
+
+  setup_all do
+    Application.put_env(:elixir, :ansi_enabled, false)
+
+    on_exit(fn ->
+      Application.put_env(:elixir, :ansi_enabled, true)
+    end)
+  end
+
+  test "does not warn about the argument types of exported calls" do
+    assert_no_warnings(%{
+      "a.ex" => """
+      defmodule A do
+        def run, do: String.to_integer(:not_a_string)
+      end
+      """
+    })
+  end
+
+  describe "ExCk chunk" do
+    test "writes exports and deprecations without inferred signatures" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          defp a, do: :ok
+          defmacrop b, do: a()
+          def c, do: b()
+          defmacro d, do: b()
+          @deprecated "oops"
+          def e, do: :ok
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          @callback f() :: :ok
+        end
+        """,
+        "c.ex" => """
+        defmodule C do
+          @macrocallback g() :: :ok
+        end
+        """
+      }
+
+      modules = compile_modules(files)
+
+      assert read_chunk(modules[A]).exports == [
+               {{:c, 0}, %{}},
+               {{:e, 0}, %{deprecated: "oops"}}
+             ]
+
+      assert read_chunk(modules[B]).exports == [
+               {{:behaviour_info, 1}, %{}}
+             ]
+
+      assert read_chunk(modules[C]).exports == [
+               {{:behaviour_info, 1}, %{}}
+             ]
+    end
+
+    test "warns when implementations target unavailable structs" do
+      files = %{
+        "pi.ex" => """
+        defprotocol Itself do
+          @fallback_to_any true
+          def itself(data)
+        end
+
+        defmodule ImplStruct do
+          defstruct [:value]
+
+          defimpl Itself do
+            def itself(data), do: data
+          end
+        end
+
+        defimpl Itself,
+          for: [
+            Atom,
+            BitString,
+            Float,
+            Function,
+            Integer,
+            List,
+            Map,
+            Port,
+            PID,
+            Reference,
+            Tuple,
+            Any,
+            Range,
+            Unknown,
+            GenServer
+          ] do
+          def itself(data), do: data
+          def this_wont_warn(:ok), do: :ok
+        end
+        """
+      }
+
+      stderr = capture_compile_warnings(files)
+
+      assert stderr =~
+               "you are implementing a protocol for Unknown but said module is not available"
+
+      assert stderr =~
+               "you are implementing a protocol for GenServer but said module does not provide a struct"
+
+      refute stderr =~ "this_wont_warn"
+    end
+
+    test "ignores additional callbacks on implementations" do
+      files = %{
+        "p.ex" => """
+        defmodule InjectCallback do
+          defmacro __before_compile__(_env) do
+            quote do
+              @callback extra() :: term()
+            end
+          end
+        end
+
+        defprotocol Injected do
+          @before_compile InjectCallback
+          def f(x)
+        end
+
+        defimpl Injected, for: Atom do
+          def f(_), do: :ok
+          def extra(), do: :extra
+        end
+
+        defprotocol Explicit do
+          @callback extra() :: term()
+          def f(x)
+        end
+
+        defimpl Explicit, for: Atom do
+          def f(_), do: :ok
+          def extra(), do: :extra
+        end
+        """
+      }
+
+      assert capture_compile_warnings(files) == """
+                 warning: cannot define @callback extra/0 inside protocol, use def/1 to outline your protocol definition
+                 │
+              20 │   @callback extra() :: term()
+                 │   ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                 │
+                 └─ p.ex:20: Explicit (module)
+
+             """
+    end
+  end
+
+  describe "undefined warnings" do
+    test "handles Erlang modules" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: :not_a_module.no_module()
+          def b, do: :lists.no_func()
+        end
+        """
+      }
+
+      warnings = [
+        ":not_a_module.no_module/0 is undefined (module :not_a_module is not available or is yet to be defined)",
+        "a.ex:2:28: A.a/0",
+        ":lists.no_func/0 is undefined or private",
+        "a.ex:3:21: A.b/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "handles built in functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: Kernel.module_info()
+          def b, do: Kernel.module_info(:functions)
+          def c, do: Kernel.__info__(:functions)
+          def d, do: GenServer.behaviour_info(:callbacks)
+          def e, do: Kernel.behaviour_info(:callbacks)
+        end
+        """
+      }
+
+      warnings = [
+        "Kernel.behaviour_info/1 is undefined or private",
+        "a.ex:6:21: A.e/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "handles module body conditionals" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          if function_exported?(List, :flatten, 1) do
+            List.flatten([1, 2, 3])
+          else
+            List.old_flatten([1, 2, 3])
+          end
+
+          if function_exported?(List, :flatten, 1) do
+            def flatten(arg), do: List.flatten(arg)
+          else
+            def flatten(arg), do: List.old_flatten(arg)
+          end
+
+          if function_exported?(List, :flatten, 1) do
+            def flatten2(arg), do: List.old_flatten(arg)
+          else
+            def flatten2(arg), do: List.flatten(arg)
+          end
+        end
+        """
+      }
+
+      warnings = [
+        "List.old_flatten/1 is undefined or private. Did you mean:",
+        "* flatten/1",
+        "* flatten/2",
+        "a.ex:15:33: A.flatten2/1"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports missing functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: A.no_func()
+          def b, do: A.a()
+
+          @file "external_source.ex"
+          def c, do: &A.no_func/1
+        end
+        """
+      }
+
+      warnings = [
+        "A.no_func/0 is undefined or private",
+        "a.ex:2:16: A.a/0",
+        "A.no_func/1 is undefined or private",
+        "external_source.ex:6:17: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports missing functions respecting arity" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: :ok
+          def b, do: A.a(1)
+
+          @file "external_source.ex"
+          def c, do: A.b(1)
+        end
+        """
+      }
+
+      warnings = [
+        "A.a/1 is undefined or private. Did you mean:",
+        "* a/0",
+        "a.ex:3:16: A.b/0",
+        "A.b/1 is undefined or private. Did you mean:",
+        "* b/0",
+        "external_source.ex:6:16: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports missing modules" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: D.no_module()
+
+          @file "external_source.ex"
+          def c, do: E.no_module()
+
+          def i, do: Io.puts "hello"
+        end
+        """
+      }
+
+      warnings = [
+        "D.no_module/0 is undefined (module D is not available or is yet to be defined)",
+        "a.ex:2:16: A.a/0",
+        "E.no_module/0 is undefined (module E is not available or is yet to be defined)",
+        "external_source.ex:5:16: A.c/0",
+        "Io.puts/1 is undefined (module Io is not available or is yet to be defined)",
+        "a.ex:7:17: A.i/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports missing captures" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: &A.no_func/0
+
+          @file "external_source.ex"
+          def c, do: &A.no_func/1
+        end
+        """
+      }
+
+      warnings = [
+        "A.no_func/0 is undefined or private",
+        "a.ex:2:17: A.a/0",
+        "A.no_func/1 is undefined or private",
+        "external_source.ex:5:17: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "doesn't report missing functions at compile time" do
+      files = %{
+        "a.ex" => """
+        Enum.map([], fn _ -> BadReferencer.no_func4() end)
+
+        if function_exported?(List, :flatten, 1) do
+          List.flatten([1, 2, 3])
+        else
+          List.old_flatten([1, 2, 3])
+        end
+        """
+      }
+
+      assert_no_warnings(files)
+    end
+
+    test "handles multiple modules in one file" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: B.no_func()
+          def b, do: B.a()
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          def a, do: A.no_func()
+          def b, do: A.b()
+        end
+        """
+      }
+
+      warnings = [
+        "B.no_func/0 is undefined or private",
+        "a.ex:2:16: A.a/0",
+        "A.no_func/0 is undefined or private",
+        "b.ex:2:16: B.a/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "groups multiple warnings in one file" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a, do: A.no_func()
+
+          @file "external_source.ex"
+          def b, do: A2.no_func()
+
+          def c, do: A.no_func()
+          def d, do: A2.no_func()
+        end
+        """
+      }
+
+      warnings = [
+        "A2.no_func/0 is undefined (module A2 is not available or is yet to be defined)",
+        "└─ a.ex:8:17: A.d/0",
+        "└─ external_source.ex:5:17: A.b/0",
+        "A.no_func/0 is undefined or private",
+        "└─ a.ex:2:16: A.a/0",
+        "└─ a.ex:7:16: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "hints exclude deprecated functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def to_charlist(a), do: a
+
+          @deprecated "Use String.to_charlist/1 instead"
+          def to_char_list(a), do: a
+
+          def c(a), do: A.to_list(a)
+        end
+        """
+      }
+
+      warnings = [
+        "A.to_list/1 is undefined or private. Did you mean:",
+        "* to_charlist/1",
+        "a.ex:7:19: A.c/1"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "do not warn of module defined in local (runtime) context" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          def a() do
+            defmodule B do
+              def b(), do: :ok
+            end
+
+            B.b()
+          end
+        end
+        """
+      }
+
+      assert_no_warnings(files)
+    end
+
+    test "warn of unrequired module" do
+      files = %{
+        "ab.ex" => """
+        defmodule A do
+          def a(), do: B.b()
+        end
+
+        defmodule B do
+          defmacro b(), do: :ok
+        end
+        """
+      }
+
+      warnings = [
+        "Be sure to require B if you intend to invoke this macro",
+        "ab.ex:2:18: A.a/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "excludes local no_warn_undefined" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @compile {:no_warn_undefined, [MissingModule, {MissingModule2, :func, 2}]}
+          @compile {:no_warn_undefined, {B, :func, 2}}
+
+          def a, do: MissingModule.func(1)
+          def b, do: MissingModule2.func(1, 2)
+          def c, do: MissingModule2.func(1)
+          def d, do: MissingModule3.func(1, 2)
+          def e, do: B.func(1)
+          def f, do: B.func(1, 2)
+          def g, do: B.func(1, 2, 3)
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          def func(_), do: :ok
+        end
+        """
+      }
+
+      warnings = [
+        "MissingModule2.func/1 is undefined (module MissingModule2 is not available or is yet to be defined)",
+        "a.ex:7:29: A.c/0",
+        "MissingModule3.func/2 is undefined (module MissingModule3 is not available or is yet to be defined)",
+        "a.ex:8:29: A.d/0",
+        "B.func/3 is undefined or private. Did you mean:",
+        "* func/1",
+        "a.ex:11:16: A.g/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "warn of external nested module" do
+      files = %{
+        "a.ex" => """
+        defmodule A.B do
+          def a, do: :ok
+        end
+        defmodule A do
+          alias A.B
+          def a, do: B.a()
+          def b, do: B.a(1)
+          def c, do: B.no_func()
+        end
+        """
+      }
+
+      warnings = [
+        "A.B.a/1 is undefined or private. Did you mean:",
+        "* a/0",
+        " def b, do: B.a(1)",
+        "a.ex:7:16: A.b/0",
+        "A.B.no_func/0 is undefined or private",
+        "def c, do: B.no_func()",
+        "a.ex:8:16: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "warn of compile time context module defined before calls" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          defmodule B do
+            def a, do: :ok
+          end
+          def a, do: B.a()
+          def b, do: B.a(1)
+          def c, do: B.no_func()
+        end
+        """
+      }
+
+      warnings = [
+        "A.B.a/1 is undefined or private. Did you mean:",
+        "* a/0",
+        " def b, do: B.a(1)",
+        "a.ex:6:16: A.b/0",
+        "A.B.no_func/0 is undefined or private",
+        "def c, do: B.no_func()",
+        "a.ex:7:16: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "warn of compile time context module defined after calls and aliased" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          alias A.B
+          def a, do: B.a()
+          def b, do: B.a(1)
+          def c, do: B.no_func()
+          defmodule B do
+            def a, do: :ok
+          end
+        end
+        """
+      }
+
+      warnings = [
+        "A.B.a/1 is undefined or private. Did you mean:",
+        "* a/0",
+        " def b, do: B.a(1)",
+        "a.ex:4:16: A.b/0",
+        "A.B.no_func/0 is undefined or private",
+        "def c, do: B.no_func()",
+        "a.ex:5:16: A.c/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "excludes global no_warn_undefined" do
+      no_warn_undefined = Code.get_compiler_option(:no_warn_undefined)
+
+      try do
+        Code.compiler_options(
+          no_warn_undefined: [MissingModule, {MissingModule2, :func, 2}, {B, :func, 2}]
+        )
+
+        files = %{
+          "a.ex" => """
+          defmodule A do
+            @compile {:no_warn_undefined, [MissingModule, {MissingModule2, :func, 2}]}
+            @compile {:no_warn_undefined, {B, :func, 2}}
+
+            def a, do: MissingModule.func(1)
+            def b, do: MissingModule2.func(1, 2)
+            def c, do: MissingModule2.func(1)
+            def d, do: MissingModule3.func(1, 2)
+            def e, do: B.func(1)
+            def f, do: B.func(1, 2)
+            def g, do: B.func(1, 2, 3)
+          end
+          """,
+          "b.ex" => """
+          defmodule B do
+            def func(_), do: :ok
+          end
+          """
+        }
+
+        warnings = [
+          "MissingModule2.func/1 is undefined (module MissingModule2 is not available or is yet to be defined)",
+          "a.ex:7:29: A.c/0",
+          "MissingModule3.func/2 is undefined (module MissingModule3 is not available or is yet to be defined)",
+          "a.ex:8:29: A.d/0",
+          "B.func/3 is undefined or private. Did you mean:",
+          "* func/1",
+          "a.ex:11:16: A.g/0"
+        ]
+
+        assert_warnings(files, warnings)
+      after
+        Code.compiler_options(no_warn_undefined: no_warn_undefined)
+      end
+    end
+
+    test "global no_warn_undefined :all" do
+      no_warn_undefined = Code.get_compiler_option(:no_warn_undefined)
+
+      try do
+        Code.compiler_options(no_warn_undefined: :all)
+
+        files = %{
+          "a.ex" => """
+          defmodule A do
+            def a, do: MissingModule.func(1)
+          end
+          """
+        }
+
+        assert_no_warnings(files)
+      after
+        Code.compiler_options(no_warn_undefined: no_warn_undefined)
+      end
+    end
+
+    test "global no_warn_undefined :all and local exclude" do
+      no_warn_undefined = Code.get_compiler_option(:no_warn_undefined)
+
+      try do
+        Code.compiler_options(no_warn_undefined: :all)
+
+        files = %{
+          "a.ex" => """
+          defmodule A do
+            @compile {:no_warn_undefined, MissingModule}
+
+            def a, do: MissingModule.func(1)
+            def b, do: MissingModule2.func(1, 2)
+          end
+          """
+        }
+
+        assert_no_warnings(files)
+      after
+        Code.compiler_options(no_warn_undefined: no_warn_undefined)
+      end
+    end
+  end
+
+  describe "after_verify" do
+    test "reports functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @after_verify __MODULE__
+
+          def __after_verify__(__MODULE__) do
+            IO.warn "from after_verify", []
+          end
+        end
+        """
+      }
+
+      warning = [
+        "warning: ",
+        "from after_verify"
+      ]
+
+      assert_warnings(files, warning)
+    end
+  end
+
+  describe "deprecated" do
+    test "reports functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @deprecated "oops"
+          def a, do: A.a()
+        end
+        """
+      }
+
+      warnings = [
+        "A.a/0 is deprecated. oops",
+        "a.ex:3:16: A.a/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports imported functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @deprecated "oops"
+          def a, do: :ok
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          import A
+          def b, do: a()
+        end
+        """
+      }
+
+      warnings = [
+        "A.a/0 is deprecated. oops",
+        "b.ex:3:14: B.b/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports structs" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @deprecated "oops"
+          defstruct [:x, :y]
+          def match(%A{}), do: :ok
+          def build(:ok), do: %A{}
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          def match(%A{}), do: :ok
+          def build(:ok), do: %A{}
+        end
+        """
+      }
+
+      warnings = [
+        "A.__struct__/0 is deprecated. oops",
+        "└─ a.ex:4:13: A.match/1",
+        "└─ a.ex:5:23: A.build/1",
+        "A.__struct__/0 is deprecated. oops",
+        "└─ b.ex:2:13: B.match/1",
+        "└─ b.ex:3:23: B.build/1"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports module body" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @deprecated "oops"
+          def a, do: :ok
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          require A
+          A.a()
+        end
+        """
+      }
+
+      warnings = [
+        "A.a/0 is deprecated. oops",
+        "b.ex:3:5: B (module)"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports macro" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @deprecated "oops"
+          defmacro a, do: :ok
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          require A
+          def b, do: A.a()
+        end
+        """
+      }
+
+      warnings = [
+        "A.a/0 is deprecated. oops",
+        "b.ex:3:16: B.b/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+
+    test "reports unquote functions" do
+      files = %{
+        "a.ex" => """
+        defmodule A do
+          @deprecated "oops"
+          def a, do: :ok
+        end
+        """,
+        "b.ex" => """
+        defmodule B do
+          def b, do: unquote(&A.a/0)
+        end
+        """
+      }
+
+      warnings = [
+        "A.a/0 is deprecated. oops",
+        "b.ex: B.b/0"
+      ]
+
+      assert_warnings(files, warnings)
+    end
+  end
+
+  defp assert_warnings(files, expected) when is_binary(expected) do
+    assert capture_compile_warnings(files) == expected
+  end
+
+  defp assert_warnings(files, expecteds) when is_list(expecteds) do
+    output = capture_compile_warnings(files)
+
+    Enum.each(expecteds, fn expected ->
+      assert output =~ expected
+    end)
+  end
+
+  defp assert_no_warnings(files) do
+    assert capture_compile_warnings(files) == ""
+  end
+
+  defp capture_compile_warnings(files) do
+    in_tmp(fn ->
+      paths = generate_files(files)
+      capture_io(:stderr, fn -> compile_to_path(paths) end)
+    end)
+  end
+
+  defp compile_modules(files) do
+    in_tmp(fn ->
+      paths = generate_files(files)
+      {modules, _warnings} = compile_to_path(paths)
+
+      Map.new(modules, fn module ->
+        {^module, binary, _filename} = :code.get_object_code(module)
+        {module, binary}
+      end)
+    end)
+  end
+
+  defp compile_to_path(paths) do
+    {:ok, modules, warnings} =
+      Kernel.ParallelCompiler.compile_to_path(paths, ".", return_diagnostics: true)
+
+    for module <- modules do
+      purge(module)
+    end
+
+    {modules, warnings}
+  end
+
+  defp generate_files(files) do
+    for {file, contents} <- files do
+      File.write!(file, contents)
+      file
+    end
+  end
+
+  defp read_chunk(binary) do
+    assert {:ok, {_module, [{~c"ExCk", chunk}]}} = :beam_lib.chunks(binary, [~c"ExCk"])
+    assert {:elixir_checker_v12, map} = :erlang.binary_to_term(chunk)
+    map
+  end
+
+  defp purge(mod) do
+    :code.delete(mod)
+    :code.purge(mod)
+  end
+
+  defp in_tmp(fun) do
+    path = PathHelpers.tmp_path("checker")
+
+    File.rm_rf!(path)
+    File.mkdir_p!(path)
+    File.cd!(path, fun)
+  end
+end

@@ -5,8 +5,8 @@
 %% Compiler backend to Erlang.
 
 -module(elixir_erl).
--export([elixir_to_erl/1, elixir_to_erl/2, definition_to_anonymous/5, compile/2, consolidate/4,
-         get_ann/1, debug_info/4, scope/2, checker_chunk/2, checker_version/0, format_error/1]).
+-export([elixir_to_erl/1, elixir_to_erl/2, definition_to_anonymous/5, compile/1, consolidate/4,
+         get_ann/1, debug_info/4, scope/2, checker_version/0, format_error/1]).
 -include("elixir.hrl").
 -define(typespecs, 'Elixir.Kernel.Typespec').
 
@@ -140,7 +140,7 @@ consolidate(Map, Checker, TypeSpecs, DocsChunk) ->
   CheckerChunk = checker_chunk(Checker, chunk_opts(Map)),
   load_form(Map, Prefix, Forms, TypeSpecs, DocsChunk ++ CheckerChunk).
 
-%% Used for updating type checking chunks in Elixir
+%% Used for storing export information
 
 checker_chunk(nil, _ChunkOpts) ->
   [];
@@ -149,7 +149,7 @@ checker_chunk(Contents, ChunkOpts) ->
 
 %% Dynamic compilation hook, used in regular compiler
 
-compile(#{module := Module, anno := Anno} = BaseMap, Signatures) ->
+compile(#{module := Module, anno := Anno} = BaseMap) ->
   Map =
     case elixir_erl_compiler:env_compiler_options() of
       [] -> BaseMap;
@@ -171,7 +171,7 @@ compile(#{module := Module, anno := Anno} = BaseMap, Signatures) ->
 
   ChunkOpts = chunk_opts(Map),
   DocsChunk = docs_chunk(Map, Set, Module, Anno, Def, Defmacro, Types, Callbacks, ChunkOpts),
-  CheckerChunk = checker_chunk(Map, Def, Signatures, ChunkOpts),
+  CheckerChunk = checker_chunk(Map, Def, ChunkOpts),
   load_form(Map, Prefix, Forms, TypeSpecs, DocsChunk ++ CheckerChunk).
 
 chunk_opts(Map) ->
@@ -649,16 +649,15 @@ signature_to_binary(_, Name, Signature) ->
   Doc = 'Elixir.Inspect.Algebra':format('Elixir.Code':quoted_to_algebra(Quoted), infinity),
   'Elixir.IO':iodata_to_binary(Doc).
 
-checker_chunk(Map, Def, Signatures, ChunkOpts) ->
+checker_chunk(Map, Def, ChunkOpts) ->
   #{deprecated := Deprecated, defines_behaviour := DefinesBehaviour, attributes := Attributes} = Map,
   DeprecatedMap = maps:from_list(Deprecated),
 
   Exports =
     [begin
-      Signature = maps:get(FA, Signatures, none),
       Info = case DeprecatedMap of
-        #{FA := Reason} -> #{deprecated => Reason, sig => Signature};
-        #{} -> #{sig => Signature}
+        #{FA := Reason} -> #{deprecated => Reason};
+        #{} -> #{}
       end,
       {FA, Info}
     end || {FA, _Meta} <- prepend_behaviour_info(DefinesBehaviour, Def)],

@@ -59,15 +59,11 @@ defmodule Protocol.ConsolidationTest do
   {:ok, binary} = Protocol.consolidate(WithAny, [Any, ImplStruct, Map])
   :code.load_binary(WithAny, ~c"protocol_test.exs", binary)
 
-  defp with_any_binary, do: unquote(binary)
-
   # No Any
   :code.purge(NoImpl)
   :code.delete(NoImpl)
   {:ok, binary} = Protocol.consolidate(NoImpl, [])
   :code.load_binary(NoImpl, ~c"protocol_test.exs", binary)
-
-  defp no_impl_binary, do: unquote(binary)
 
   # Fallback to Any without an Any implementation
   defimpl WithAnyNoImpl, for: Integer do
@@ -78,8 +74,6 @@ defmodule Protocol.ConsolidationTest do
   :code.delete(WithAnyNoImpl)
   {:ok, binary} = Protocol.consolidate(WithAnyNoImpl, [Integer])
   :code.load_binary(WithAnyNoImpl, ~c"protocol_test.exs", binary)
-
-  defp with_any_no_impl_binary, do: unquote(binary)
 
   test "consolidated?/1" do
     assert Protocol.consolidated?(WithAny)
@@ -193,9 +187,6 @@ defmodule Protocol.ConsolidationTest do
   end
 
   describe "exports" do
-    import Module.Types.Descr
-    alias Module.Types.Of
-
     defp exports(binary) do
       {:ok, {_, [{~c"ExCk", check_bin}]}} = :beam_lib.chunks(binary, [~c"ExCk"])
       assert {:elixir_checker_v12, contents} = :erlang.binary_to_term(check_bin)
@@ -206,93 +197,10 @@ defmodule Protocol.ConsolidationTest do
       deprecated = [{{:ok, 1}, "Reason"}]
       assert deprecated == Sample.__info__(:deprecated)
 
-      assert %{{:ok, 1} => %{deprecated: "Reason", sig: _}} = exports(sample_binary())
-    end
-
-    test "defines signatures without fallback to any" do
       exports = exports(sample_binary())
-
-      assert %{{:impl_for, 1} => %{sig: {:strong, domain, clauses}}} = exports
-      assert domain == [term()]
-
-      assert clauses == [
-               {[Of.impl(ImplStruct, :open)],
-                atom([Sample.Protocol.ConsolidationTest.ImplStruct])},
-               {[opt_negation(Of.impl(ImplStruct, :open))], atom([nil])}
-             ]
-
-      assert %{{:impl_for!, 1} => %{sig: {:strong, domain, clauses}}} = exports
-      assert domain == [Of.impl(ImplStruct, :open)]
-
-      assert clauses == [
-               {[Of.impl(ImplStruct, :open)],
-                atom([Sample.Protocol.ConsolidationTest.ImplStruct])}
-             ]
-
-      assert %{{:ok, 1} => %{sig: {:strong, nil, clauses}}} = exports
-
-      assert clauses == [
-               {[Of.impl(ImplStruct, :open)], dynamic()}
-             ]
-    end
-
-    test "defines signatures with fallback to any" do
-      exports = exports(with_any_binary())
-
-      assert %{
-               {:impl_for, 1} => %{sig: {:strong, domain, clauses}},
-               {:impl_for!, 1} => %{sig: {:strong, domain, clauses}}
-             } = exports
-
-      assert domain == [term()]
-
-      assert clauses == [
-               {[Of.impl(Map, :open)], atom([WithAny.Map])},
-               {[Of.impl(ImplStruct, :open)],
-                atom([WithAny.Protocol.ConsolidationTest.ImplStruct])},
-               {[opt_negation(opt_union(Of.impl(ImplStruct, :open), Of.impl(Map, :open)))],
-                atom([WithAny.Any])}
-             ]
-
-      assert %{{:ok, 2} => %{sig: {:strong, nil, clauses}}} = exports
-
-      assert clauses == [
-               {[term(), term()], dynamic()}
-             ]
-    end
-
-    test "defines signatures with fallback to any but no any implementation" do
-      exports = exports(with_any_no_impl_binary())
-
-      assert %{
-               {:impl_for, 1} => %{sig: {:strong, domain, clauses}},
-               {:impl_for!, 1} => %{sig: {:strong, domain, clauses}}
-             } = exports
-
-      assert domain == [term()]
-
-      assert clauses == [
-               {[integer()], atom([WithAnyNoImpl.Integer])},
-               {[opt_negation(integer())], atom([WithAnyNoImpl.Any])}
-             ]
-
-      assert %{{:ok, 1} => %{sig: {:strong, nil, clauses}}} = exports
-      assert clauses == [{[term()], dynamic()}]
-    end
-
-    test "defines signatures without implementation" do
-      exports = exports(no_impl_binary())
-
-      assert %{{:impl_for, 1} => %{sig: {:strong, domain, clauses}}} = exports
-      assert domain == [term()]
-      assert clauses == [{[term()], atom([nil])}]
-
-      assert %{{:impl_for!, 1} => %{sig: {:strong, domain, clauses}}} = exports
-      assert domain == [none()]
-      assert clauses == [{[none()], none()}]
-
-      assert %{{:ok, 1} => %{sig: {:strong, nil, clauses}}} = exports
-      assert clauses == [{[none()], dynamic()}]
+      assert exports[{:ok, 1}] == %{deprecated: "Reason"}
+      assert exports[{:impl_for, 1}] == %{}
+      refute Enum.any?(exports, fn {_, info} -> Map.has_key?(info, :sig) end)
     end
   end
 

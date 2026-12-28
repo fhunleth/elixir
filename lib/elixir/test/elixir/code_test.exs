@@ -49,7 +49,7 @@ defmodule CodeTest do
 
       sample = """
       defmodule CodeTest.LogDevice do
-        def fun, do: String.to_integer(:not_a_string)
+        def fun, do: String.not_a_function()
       end
       """
 
@@ -62,7 +62,7 @@ defmodule CodeTest do
 
       {:ok, {_, output}} = StringIO.close(device)
       assert output =~ "hello"
-      assert output =~ "incompatible types given to String.to_integer/1"
+      assert output =~ "String.not_a_function/0 is undefined or private"
     end
 
     test "can be nested" do

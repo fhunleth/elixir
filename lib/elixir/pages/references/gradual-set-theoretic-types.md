@@ -5,6 +5,9 @@
 
 # Gradual set-theoretic types
 
+> This footprint-reduced build does not include gradual type inference or
+> checking. The rest of this page describes the upstream Elixir type system.
+
 Elixir is in the process of incorporating set-theoretic types into the compiler. This document outlines the current stage of our implementation for this Elixir version. Elixir's type system is:
 
   * **sound** - the inferred and assigned by the type system align with the behaviour of the program

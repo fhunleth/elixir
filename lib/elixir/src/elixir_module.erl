@@ -202,15 +202,15 @@ compile(Meta, Module, ModuleAsCharlist, Block, Vars, Prune, E) ->
         [elixir_env:trace({remote_function, [{line, Line}], VerifyMod, VerifyFun, 1}, CallbackE) ||
          {VerifyMod, VerifyFun} <- AfterVerify],
 
-        %% Ensure there are no errors before we infer types
+        %% Ensure there are no errors before checking local calls
         compile_error_if_tainted(DataSet, E),
 
-        {Signatures, Unreachable} =
+        Unreachable =
           case elixir_config:is_bootstrap() of
-            true -> {#{}, []};
+            true -> [];
             false ->
               UsedPrivate = bag_lookup_element(DataBag, used_private, 2),
-              'Elixir.Module.Types':infer(Module, File, Attributes, AllDefinitions, UsedPrivate, E, CheckerInfo)
+              'Elixir.Module.Checker':check_locals(AllDefinitions, UsedPrivate, E)
           end,
 
         RawCompileOpts = bag_lookup_element(DataBag, {accumulate, compile}, 2) ++ elixir_config:get(erlc_options),
@@ -237,11 +237,11 @@ compile(Meta, Module, ModuleAsCharlist, Block, Vars, Prune, E) ->
         },
 
         compile_error_if_tainted(DataSet, E),
-        Binary = elixir_erl:compile(ModuleMap, Signatures),
+        Binary = elixir_erl:compile(ModuleMap),
         %% If a previous version is loaded, we load the new one immediately,
         %% otherwise the previous version would still be used.
         Autoload = Forceload or Redefined or proplists:get_value(autoload, CompileOpts, false),
-        spawn_parallel_checker(CheckerInfo, Module, ModuleMap, Signatures, BeamLocation),
+        spawn_parallel_checker(CheckerInfo, Module, ModuleMap, BeamLocation),
         {Binary, PersistedAttributes, Autoload}
       end),
 
@@ -620,15 +620,15 @@ checker_info() ->
     _ -> 'Elixir.Module.ParallelChecker':get()
   end.
 
-spawn_parallel_checker({_, nil}, _Module, _ModuleMap, _Signatures, _BeamLocation) ->
+spawn_parallel_checker({_, nil}, _Module, _ModuleMap, _BeamLocation) ->
   ok;
-spawn_parallel_checker(CheckerInfo, Module, ModuleMap, Signatures, BeamLocation) ->
+spawn_parallel_checker(CheckerInfo, Module, ModuleMap, BeamLocation) ->
   Log =
     case erlang:get(elixir_code_diagnostics) of
       {_, LogDevice} -> LogDevice;
       undefined -> standard_error
     end,
-  'Elixir.Module.ParallelChecker':spawn(CheckerInfo, Module, ModuleMap, Signatures, BeamLocation, Log).
+  'Elixir.Module.ParallelChecker':spawn(CheckerInfo, Module, ModuleMap, BeamLocation, Log).
 
 make_module_available(Module, Line, Redefined, Binary, Loaded) ->
   case erlang:get(elixir_module_binaries) of

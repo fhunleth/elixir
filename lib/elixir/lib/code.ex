@@ -334,7 +334,6 @@ defmodule Code do
                                 @list_compiler_options ++
                                 [
                                   :on_undefined_variable,
-                                  :infer_signatures,
                                   :no_warn_undefined,
                                   :module_definition
                                 ]
@@ -2042,8 +2041,8 @@ defmodule Code do
 
   ## Examples
 
-      Code.compiler_options(infer_signatures: false)
-      #=> %{infer_signatures: [:elixir]}
+      Code.compiler_options(docs: false)
+      #=> %{docs: true}
 
   """
   @spec compiler_options(Enumerable.t({atom, term})) :: %{optional(atom) => term}
@@ -2130,14 +2129,6 @@ defmodule Code do
 
     * `:ignore_module_conflict` - when `true`, does not warn when a module has
       already been defined. Defaults to `false`.
-
-    * `:infer_signatures` (since v1.18.0) - a list of applications whose modules
-      should be used during type inference. When `false`, it disables module-local
-      signature inference used when type checking remote calls to the compiled
-      module. Type checking will be executed regardless of the value of this option.
-      Mix projects will set this option to your dependencies list in dev/prod, and
-      it will disable this option during test (as there is typically no need to infer
-      signatures for test files). Outside of Mix projects, it defaults to `[:elixir]`.
 
     * `:module_definition` (since v1.20.0) - stores if the module definition should
       be `:compiled` (the default) or `:interpreted`. Note this does not affect the
@@ -2227,26 +2218,6 @@ defmodule Code do
     end
 
     :elixir_config.put(:module_definition, value)
-    :ok
-  end
-
-  def put_compiler_option(:infer_signatures, value) do
-    value =
-      cond do
-        value == false ->
-          false
-
-        value == true ->
-          [:elixir]
-
-        is_list(value) and Enum.all?(value, &is_atom/1) ->
-          value
-
-        true ->
-          raise "compiler option :infer_signatures should be a boolean or a list of applications, got: #{inspect(value)}"
-      end
-
-    :elixir_config.put(:infer_signatures, value)
     :ok
   end
 
