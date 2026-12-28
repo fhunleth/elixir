@@ -350,15 +350,8 @@ defmodule Enum do
 
   """
   @spec all?(t) :: boolean
-  def all?(enumerable) when is_list(enumerable) do
-    all_list(enumerable)
-  end
-
   def all?(enumerable) do
-    Enumerable.reduce(enumerable, {:cont, true}, fn entry, _ ->
-      if entry, do: {:cont, true}, else: {:halt, false}
-    end)
-    |> elem(1)
+    all?(enumerable, fn entry -> entry end)
   end
 
   @doc """
@@ -387,7 +380,7 @@ defmodule Enum do
   """
   @spec all?(t, (element -> as_boolean(term))) :: boolean
   def all?(enumerable, fun) when is_list(enumerable) do
-    predicate_list(enumerable, true, fun)
+    :lists.all(truthy_predicate(fun), enumerable)
   end
 
   def all?(first..last//step, fun) do
@@ -420,15 +413,8 @@ defmodule Enum do
 
   """
   @spec any?(t) :: boolean
-  def any?(enumerable) when is_list(enumerable) do
-    any_list(enumerable)
-  end
-
   def any?(enumerable) do
-    Enumerable.reduce(enumerable, {:cont, false}, fn entry, _ ->
-      if entry, do: {:halt, true}, else: {:cont, false}
-    end)
-    |> elem(1)
+    any?(enumerable, fn entry -> entry end)
   end
 
   @doc """
@@ -452,7 +438,7 @@ defmodule Enum do
   """
   @spec any?(t, (element -> as_boolean(term))) :: boolean
   def any?(enumerable, fun) when is_list(enumerable) do
-    predicate_list(enumerable, false, fun)
+    :lists.any(truthy_predicate(fun), enumerable)
   end
 
   def any?(first..last//step, fun) do
@@ -943,7 +929,7 @@ defmodule Enum do
   """
   @spec drop_while(t, (element -> as_boolean(term))) :: list
   def drop_while(enumerable, fun) when is_list(enumerable) do
-    drop_while_list(enumerable, fun)
+    :lists.dropwhile(truthy_predicate(fun), enumerable)
   end
 
   def drop_while(enumerable, fun) do
@@ -1103,7 +1089,7 @@ defmodule Enum do
   """
   @spec filter(t, (element -> as_boolean(term))) :: list
   def filter(enumerable, fun) when is_list(enumerable) do
-    filter_list(enumerable, fun)
+    :lists.filter(truthy_predicate(fun), enumerable)
   end
 
   def filter(enumerable, fun) do
@@ -1129,7 +1115,10 @@ defmodule Enum do
   def find(enumerable, default \\ nil, fun)
 
   def find(enumerable, default, fun) when is_list(enumerable) do
-    find_list(enumerable, default, fun)
+    case :lists.search(truthy_predicate(fun), enumerable) do
+      {:value, entry} -> entry
+      false -> default
+    end
   end
 
   def find(enumerable, default, fun) do
@@ -1238,7 +1227,7 @@ defmodule Enum do
   """
   @spec flat_map(t, (element -> t)) :: list
   def flat_map(enumerable, fun) when is_list(enumerable) do
-    flat_map_list(enumerable, fun)
+    :lists.flatmap(fn entry -> to_list(fun.(entry)) end, enumerable)
   end
 
   def flat_map(enumerable, fun) do
@@ -1426,10 +1415,7 @@ defmodule Enum do
   """
   @spec intersperse(t, element) :: list
   def intersperse(enumerable, separator) when is_list(enumerable) do
-    case enumerable do
-      [] -> []
-      list -> intersperse_non_empty_list(list, separator)
-    end
+    :lists.join(separator, enumerable)
   end
 
   def intersperse(enumerable, separator) do
@@ -1646,7 +1632,9 @@ defmodule Enum do
   end
 
   def join(enumerable, joiner) when is_list(enumerable) and is_binary(joiner) do
-    join_list(enumerable, joiner)
+    joiner
+    |> :lists.join(:lists.map(&entry_to_string/1, enumerable))
+    |> IO.iodata_to_binary()
   end
 
   def join(enumerable, joiner) when is_binary(joiner) do
@@ -1744,10 +1732,6 @@ defmodule Enum do
   @doc since: "1.10.0"
   @spec map_intersperse(t, element(), (element -> any())) :: list()
   def map_intersperse(enumerable, separator, mapper)
-
-  def map_intersperse(enumerable, separator, mapper) when is_list(enumerable) do
-    map_intersperse_list(enumerable, separator, mapper)
-  end
 
   def map_intersperse(enumerable, separator, mapper) do
     reduced =
@@ -2672,7 +2656,7 @@ defmodule Enum do
   """
   @spec reject(t, (element -> as_boolean(term))) :: list
   def reject(enumerable, fun) when is_list(enumerable) do
-    reject_list(enumerable, fun)
+    :lists.filter(fn entry -> !fun.(entry) end, enumerable)
   end
 
   def reject(enumerable, fun) do
@@ -2951,8 +2935,7 @@ defmodule Enum do
   def scan([], _fun), do: []
 
   def scan([elem | rest], fun) do
-    scanned = scan_list(rest, elem, fun)
-    [elem | scanned]
+    [elem | scan(rest, elem, fun)]
   end
 
   def scan(enumerable, fun) do
@@ -2978,7 +2961,17 @@ defmodule Enum do
   """
   @spec scan(t, any, (element, any -> any)) :: list
   def scan(enumerable, acc, fun) when is_list(enumerable) do
-    scan_list(enumerable, acc, fun)
+    {result, _} =
+      :lists.mapfoldl(
+        fn entry, acc ->
+          acc = fun.(entry, acc)
+          {acc, acc}
+        end,
+        acc,
+        enumerable
+      )
+
+    result
   end
 
   def scan(enumerable, acc, fun) do
@@ -3521,7 +3514,7 @@ defmodule Enum do
   """
   @spec split_while(t, (element -> as_boolean(term))) :: {list, list}
   def split_while(enumerable, fun) when is_list(enumerable) do
-    split_while_list(enumerable, fun, [])
+    :lists.splitwith(truthy_predicate(fun), enumerable)
   end
 
   def split_while(enumerable, fun) do
@@ -3594,12 +3587,6 @@ defmodule Enum do
   """
   @doc since: "1.18.0"
   @spec sum_by(t, (element -> number)) :: number
-  def sum_by(enumerable, mapper)
-
-  def sum_by(list, mapper) when is_list(list) and is_function(mapper, 1) do
-    sum_by_list(list, mapper, 0)
-  end
-
   def sum_by(enumerable, mapper) when is_function(mapper, 1) do
     reduce(enumerable, 0, fn x, acc -> acc + mapper.(x) end)
   end
@@ -3651,12 +3638,6 @@ defmodule Enum do
   """
   @doc since: "1.18.0"
   @spec product_by(t, (element -> number)) :: number
-  def product_by(enumerable, mapper)
-
-  def product_by(list, mapper) when is_list(list) and is_function(mapper, 1) do
-    product_by_list(list, mapper, 1)
-  end
-
   def product_by(enumerable, mapper) when is_function(mapper, 1) do
     reduce(enumerable, 1, fn x, acc -> acc * mapper.(x) end)
   end
@@ -3695,7 +3676,7 @@ defmodule Enum do
 
   def take(enumerable, amount)
       when is_list(enumerable) and is_integer(amount) and amount > 0 do
-    take_list(enumerable, amount)
+    :lists.sublist(enumerable, amount)
   end
 
   def take(enumerable, amount) when is_integer(amount) and amount > 0 do
@@ -3869,7 +3850,7 @@ defmodule Enum do
   """
   @spec take_while(t, (element -> as_boolean(term))) :: list
   def take_while(enumerable, fun) when is_list(enumerable) do
-    take_while_list(enumerable, fun)
+    :lists.takewhile(truthy_predicate(fun), enumerable)
   end
 
   def take_while(enumerable, fun) do
@@ -3941,7 +3922,7 @@ defmodule Enum do
   @spec uniq_by(t, (element -> term)) :: list
 
   def uniq_by(enumerable, fun) when is_list(enumerable) do
-    uniq_list(enumerable, %{}, fun)
+    :lists.uniq(fn entry -> fun.(entry) end, enumerable)
   end
 
   def uniq_by(enumerable, fun) do
@@ -3967,14 +3948,8 @@ defmodule Enum do
 
   """
   @spec unzip(t) :: {[element], [element]}
-  def unzip(enumerable)
-
-  def unzip([_ | _] = list) do
-    :lists.reverse(list) |> unzip([], [])
-  end
-
-  def unzip([]) do
-    {[], []}
+  def unzip(enumerable) when is_list(enumerable) do
+    :lists.unzip(enumerable)
   end
 
   def unzip(enumerable) do
@@ -3984,14 +3959,6 @@ defmodule Enum do
       end)
 
     {:lists.reverse(list1), :lists.reverse(list2)}
-  end
-
-  defp unzip([{el1, el2} | reversed_list], list1, list2) do
-    unzip(reversed_list, [el1 | list1], [el2 | list2])
-  end
-
-  defp unzip([], list1, list2) do
-    {list1, list2}
   end
 
   @doc """
@@ -4065,7 +4032,7 @@ defmodule Enum do
   """
   @spec zip(t, t) :: [{any, any}]
   def zip(enumerable1, enumerable2) when is_list(enumerable1) and is_list(enumerable2) do
-    zip_list(enumerable1, enumerable2, [])
+    :lists.zip(enumerable1, enumerable2, :trim)
   end
 
   def zip(enumerable1, enumerable2) do
@@ -4138,7 +4105,7 @@ defmodule Enum do
   @spec zip_with(t, t, (enum1_elem :: term, enum2_elem :: term -> term)) :: [term]
   def zip_with(enumerable1, enumerable2, zip_fun)
       when is_list(enumerable1) and is_list(enumerable2) and is_function(zip_fun, 2) do
-    zip_with_list(enumerable1, enumerable2, zip_fun)
+    :lists.zipwith(zip_fun, enumerable1, enumerable2, :trim)
   end
 
   def zip_with(enumerable1, enumerable2, zip_fun) when is_function(zip_fun, 2) do
@@ -4360,46 +4327,9 @@ defmodule Enum do
 
   ## Implementations
 
-  ## all?/1
-
-  defp all_list([h | t]) do
-    if h do
-      all_list(t)
-    else
-      false
-    end
-  end
-
-  defp all_list([]) do
-    true
-  end
-
-  ## any?/1
-
-  defp any_list([h | t]) do
-    if h do
-      true
-    else
-      any_list(t)
-    end
-  end
-
-  defp any_list([]) do
-    false
-  end
-
   ## any?/2 all?/2
 
-  defp predicate_list([h | t], initial, fun) do
-    case !!fun.(h) do
-      ^initial -> predicate_list(t, initial, fun)
-      _ -> not initial
-    end
-  end
-
-  defp predicate_list([], initial, _) do
-    initial
-  end
+  defp truthy_predicate(fun), do: fn entry -> !!fun.(entry) end
 
   defp predicate_range(first, last, step, initial, fun)
        when step > 0 and first <= last
@@ -4506,48 +4436,6 @@ defmodule Enum do
   defp drop_list([_ | tail], counter), do: drop_list(tail, counter - 1)
   defp drop_list([], _), do: []
 
-  ## drop_while
-
-  defp drop_while_list([head | tail], fun) do
-    if fun.(head) do
-      drop_while_list(tail, fun)
-    else
-      [head | tail]
-    end
-  end
-
-  defp drop_while_list([], _) do
-    []
-  end
-
-  ## filter
-
-  defp filter_list([head | tail], fun) do
-    if fun.(head) do
-      [head | filter_list(tail, fun)]
-    else
-      filter_list(tail, fun)
-    end
-  end
-
-  defp filter_list([], _fun) do
-    []
-  end
-
-  ## find
-
-  defp find_list([head | tail], default, fun) do
-    if fun.(head) do
-      head
-    else
-      find_list(tail, default, fun)
-    end
-  end
-
-  defp find_list([], default, _) do
-    default
-  end
-
   ## find_index
 
   defp find_index_list([head | tail], counter, fun) do
@@ -4572,46 +4460,6 @@ defmodule Enum do
     default
   end
 
-  ## flat_map
-
-  defp flat_map_list([head | tail], fun) do
-    case fun.(head) do
-      # the two first clauses are an optimization
-      [] -> flat_map_list(tail, fun)
-      [elem] -> [elem | flat_map_list(tail, fun)]
-      list when is_list(list) -> list ++ flat_map_list(tail, fun)
-      other -> to_list(other) ++ flat_map_list(tail, fun)
-    end
-  end
-
-  defp flat_map_list([], _fun) do
-    []
-  end
-
-  ## intersperse
-
-  defp intersperse_non_empty_list([head], _separator), do: [head]
-
-  defp intersperse_non_empty_list([head | rest], separator) do
-    [head, separator | intersperse_non_empty_list(rest, separator)]
-  end
-
-  ## join
-
-  defp join_list([], _joiner), do: ""
-
-  defp join_list(list, joiner) do
-    join_non_empty_list(list, joiner, [])
-    |> :lists.reverse()
-    |> IO.iodata_to_binary()
-  end
-
-  defp join_non_empty_list([first], _joiner, acc), do: [entry_to_string(first) | acc]
-
-  defp join_non_empty_list([first | rest], joiner, acc) do
-    join_non_empty_list(rest, joiner, [joiner, entry_to_string(first) | acc])
-  end
-
   ## map
 
   defp map_range(first, last, step, fun)
@@ -4623,17 +4471,6 @@ defmodule Enum do
   defp map_range(_first, _last, _step, _fun) do
     []
   end
-
-  ## map_intersperse
-
-  defp map_intersperse_list([], _, _),
-    do: []
-
-  defp map_intersperse_list([last], _, mapper),
-    do: [mapper.(last)]
-
-  defp map_intersperse_list([head | rest], separator, mapper),
-    do: [mapper.(head), separator | map_intersperse_list(rest, separator, mapper)]
 
   ## reduce
 
@@ -4651,20 +4488,6 @@ defmodule Enum do
     Enumerable.reduce(enumerable, {:cont, acc}, fn x, acc -> {:cont, fun.(x, acc)} end) |> elem(1)
   end
 
-  ## reject
-
-  defp reject_list([head | tail], fun) do
-    if fun.(head) do
-      reject_list(tail, fun)
-    else
-      [head | reject_list(tail, fun)]
-    end
-  end
-
-  defp reject_list([], _fun) do
-    []
-  end
-
   ## reverse_slice
 
   defp head_slice(rest, 0, acc), do: {acc, rest}
@@ -4672,15 +4495,6 @@ defmodule Enum do
 
   defp head_slice([elem | rest], count, acc) do
     head_slice(rest, count - 1, [elem | acc])
-  end
-
-  ## scan
-
-  defp scan_list([], _acc, _fun), do: []
-
-  defp scan_list([elem | rest], acc, fun) do
-    acc = fun.(elem, acc)
-    [acc | scan_list(rest, acc, fun)]
   end
 
   ## slice
@@ -4738,7 +4552,7 @@ defmodule Enum do
 
   defp slice_list(list, start, amount, step) do
     if step == 1 do
-      list |> drop_list(start) |> take_list(amount)
+      :lists.sublist(list, start + 1, amount)
     else
       list |> drop_list(start) |> take_every_list(amount, step - 1)
     end
@@ -4972,35 +4786,7 @@ defmodule Enum do
     {[], acc}
   end
 
-  ## split_while
-
-  defp split_while_list([head | tail], fun, acc) do
-    if fun.(head) do
-      split_while_list(tail, fun, [head | acc])
-    else
-      {:lists.reverse(acc), [head | tail]}
-    end
-  end
-
-  defp split_while_list([], _, acc) do
-    {:lists.reverse(acc), []}
-  end
-
-  ## sum_by
-
-  defp sum_by_list([], _, acc), do: acc
-  defp sum_by_list([h | t], mapper, acc), do: sum_by_list(t, mapper, acc + mapper.(h))
-
-  ## product_by
-
-  defp product_by_list([], _, acc), do: acc
-  defp product_by_list([h | t], mapper, acc), do: product_by_list(t, mapper, acc * mapper.(h))
-
   ## take
-
-  defp take_list(_list, 0), do: []
-  defp take_list([head | tail], counter), do: [head | take_list(tail, counter - 1)]
-  defp take_list([], _counter), do: []
 
   defp take_every_list([head | tail], to_drop),
     do: [head | tail |> drop_list(to_drop) |> take_every_list(to_drop)]
@@ -5013,35 +4799,6 @@ defmodule Enum do
     do: [head | tail |> drop_list(to_drop) |> take_every_list(counter - 1, to_drop)]
 
   defp take_every_list([], _counter, _to_drop), do: []
-
-  ## take_while
-
-  defp take_while_list([head | tail], fun) do
-    if fun.(head) do
-      [head | take_while_list(tail, fun)]
-    else
-      []
-    end
-  end
-
-  defp take_while_list([], _) do
-    []
-  end
-
-  ## uniq
-
-  defp uniq_list([head | tail], set, fun) do
-    value = fun.(head)
-
-    case set do
-      %{^value => true} -> uniq_list(tail, set, fun)
-      %{} -> [head | uniq_list(tail, Map.put(set, value, true), fun)]
-    end
-  end
-
-  defp uniq_list([], _set, _fun) do
-    []
-  end
 
   ## with_index
 
@@ -5058,20 +4815,6 @@ defmodule Enum do
   defp with_index_list([], _offset, _fun), do: []
 
   ## zip
-
-  defp zip_list([head1 | next1], [head2 | next2], acc) do
-    zip_list(next1, next2, [{head1, head2} | acc])
-  end
-
-  defp zip_list([], _, acc), do: :lists.reverse(acc)
-  defp zip_list(_, [], acc), do: :lists.reverse(acc)
-
-  defp zip_with_list([head1 | next1], [head2 | next2], fun) do
-    [fun.(head1, head2) | zip_with_list(next1, next2, fun)]
-  end
-
-  defp zip_with_list(_, [], _fun), do: []
-  defp zip_with_list([], _, _fun), do: []
 
   defp zip_reduce_list([head1 | next1], [head2 | next2], acc, fun) do
     zip_reduce_list(next1, next2, fun.(head1, head2, acc), fun)

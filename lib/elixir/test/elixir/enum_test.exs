@@ -393,6 +393,7 @@ defmodule EnumTest do
     assert Enum.find([2, 4, 6], fn x -> rem(x, 2) == 1 end) == nil
     assert Enum.find([2, 4, 6], 0, fn x -> rem(x, 2) == 1 end) == 0
     assert Enum.find([2, 3, 4], fn x -> rem(x, 2) == 1 end) == 3
+    assert Enum.find([false, true], :missing, fn false -> :found end) == false
   end
 
   test "find_index/2" do
@@ -1449,6 +1450,7 @@ defmodule EnumTest do
     assert Enum.split_while([1, 2, 3], fn x -> x > 3 end) == {[], [1, 2, 3]}
     assert Enum.split_while([1, 2, 3], fn x -> x < 3 end) == {[1, 2], [3]}
     assert Enum.split_while([], fn _ -> true end) == {[], []}
+    assert Enum.split_while([1, 2, nil, 3], & &1) == {[1, 2], [nil, 3]}
   end
 
   test "sum/1" do
@@ -1624,6 +1626,9 @@ defmodule EnumTest do
 
   test "uniq_by/2" do
     assert Enum.uniq_by([1, 2, 3, 2, 1], fn x -> x end) == [1, 2, 3]
+
+    assert Enum.uniq_by([{1, :first}, {1.0, :float}, {1, :duplicate}], &elem(&1, 0)) ===
+             [{1, :first}, {1.0, :float}]
   end
 
   test "unzip/1" do
