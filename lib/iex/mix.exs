@@ -15,7 +15,7 @@ defmodule IEx.MixProject do
 
   def application do
     [
-      registered: [IEx.Broker, IEx.Config, IEx.Pry, IEx.Supervisor],
+      registered: [IEx.Config, IEx.Supervisor],
       mod: {IEx.App, []},
       env: [
         colors: [],

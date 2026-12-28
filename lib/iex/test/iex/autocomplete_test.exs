@@ -57,57 +57,6 @@ defmodule IEx.AutocompleteTest do
     assert expand(~c"Enumera") == {:yes, ~c"ble", []}
   end
 
-  test "Elixir type completion" do
-    assert expand(~c"t :gen_ser") == {:yes, ~c"ver", []}
-    assert expand(~c"t String") == {:yes, ~c"", [~c"String", ~c"StringIO"]}
-
-    assert expand(~c"t String.") ==
-             {:yes, ~c"",
-              [
-                ~c"codepoint/0",
-                ~c"grapheme/0",
-                ~c"pattern/0",
-                ~c"replace_opts/0",
-                ~c"split_opts/0",
-                ~c"splitter_opts/0",
-                ~c"t/0"
-              ]}
-
-    assert expand(~c"t String.grap") == {:yes, ~c"heme", []}
-    assert expand(~c"t  String.grap") == {:yes, ~c"heme", []}
-    assert {:yes, ~c"", [~c"date_time/0" | _]} = expand(~c"t :file.")
-    assert expand(~c"t :file.n") == {:yes, ~c"ame", []}
-  end
-
-  test "Elixir callback completion" do
-    assert expand(~c"b :strin") == {:yes, ~c"g", []}
-    assert expand(~c"b String") == {:yes, ~c"", [~c"String", ~c"StringIO"]}
-    assert expand(~c"b String.") == {:no, ~c"", []}
-    assert expand(~c"b Access.") == {:yes, ~c"", [~c"fetch/2", ~c"get_and_update/3", ~c"pop/2"]}
-    assert expand(~c"b GenServer.term") == {:yes, ~c"inate", []}
-    assert expand(~c"b   GenServer.term") == {:yes, ~c"inate", []}
-    assert expand(~c"b :gen_server.handle_in") == {:yes, ~c"fo", []}
-  end
-
-  test "Elixir helper completion with parentheses" do
-    assert expand(~c"t(:gen_ser") == {:yes, ~c"ver", []}
-    assert expand(~c"t(String") == {:yes, ~c"", [~c"String", ~c"StringIO"]}
-
-    assert expand(~c"t(String.") ==
-             {:yes, ~c"",
-              [
-                ~c"codepoint/0",
-                ~c"grapheme/0",
-                ~c"pattern/0",
-                ~c"replace_opts/0",
-                ~c"split_opts/0",
-                ~c"splitter_opts/0",
-                ~c"t/0"
-              ]}
-
-    assert expand(~c"t(String.grap") == {:yes, ~c"heme", []}
-  end
-
   test "Elixir completion with self" do
     assert expand(~c"Enumerable") == {:yes, ~c".", []}
   end
@@ -336,7 +285,7 @@ defmodule IEx.AutocompleteTest do
   test "imports completion" do
     {:yes, ~c"", list} = expand(~c"")
     assert is_list(list)
-    assert ~c"h/1" in list
+    assert ~c"h/0" in list
     assert ~c"unquote/1" in list
     assert ~c"pwd/0" in list
   end

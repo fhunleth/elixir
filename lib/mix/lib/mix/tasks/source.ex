@@ -22,8 +22,6 @@ defmodule Mix.Tasks.Source do
 
   """
 
-  @compile {:no_warn_undefined, IEx.Introspection}
-
   @switches [open: :boolean]
   @aliases [o: :open]
 
@@ -38,17 +36,17 @@ defmodule Mix.Tasks.Source do
         decomposition =
           module
           |> Code.string_to_quoted!()
-          |> IEx.Introspection.decompose(__ENV__)
+          |> Mix.Introspection.decompose(__ENV__)
 
         case decomposition do
           :error ->
             Mix.raise("Invalid expression: #{module}")
 
           _ ->
-            case IEx.Introspection.source_location(decomposition) do
+            case Mix.Introspection.source_location(decomposition) do
               {:ok, {file, line}} ->
                 if opts[:open] do
-                  case IEx.Introspection.open_location(file, line) do
+                  case Mix.Introspection.open_location(file, line) do
                     {:ok, result} -> IO.write(result)
                     {:error, message} -> Mix.raise(message)
                   end

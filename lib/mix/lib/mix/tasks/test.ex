@@ -7,7 +7,7 @@ defmodule Mix.Tasks.Test do
 
   alias Mix.Compilers.Test, as: CT
 
-  @compile {:no_warn_undefined, [IEx, ExUnit, ExUnit.Filters]}
+  @compile {:no_warn_undefined, [ExUnit, ExUnit.Filters]}
   @shortdoc "Runs a project's tests"
   @recursive true
 
@@ -111,11 +111,6 @@ defmodule Mix.Tasks.Test do
 
     * `--all-warnings` (`--no-all-warnings`) - prints all warnings, including previous compilations
       (default is true except on errors)
-
-    * `-b`, `--breakpoints` *(since v1.17.0)* - sets a breakpoint at the beginning
-      of every test. The debugger goes line-by-line and can access all variables
-      and imports (but not local functions). You can press `n` for the next line
-      and `c` for the next test. This automatically sets `--trace`
 
     * `--color` - enables color in ExUnit formatting results
 
@@ -508,7 +503,6 @@ defmodule Mix.Tasks.Test do
 
   @switches [
     all_warnings: :boolean,
-    breakpoints: :boolean,
     force: :boolean,
     color: :boolean,
     cover: :boolean,
@@ -545,7 +539,7 @@ defmodule Mix.Tasks.Test do
     dry_run: :boolean
   ]
 
-  @aliases [b: :breakpoints, n: :name_pattern]
+  @aliases [n: :name_pattern]
 
   @cover [output: "cover", tool: Mix.Tasks.Test.Coverage]
 
@@ -657,19 +651,6 @@ defmodule Mix.Tasks.Test do
     # The test helper may change the Mix.shell(), so revert it whenever we raise and after suite
     shell = Mix.shell()
     test_elixirc_options = project[:test_elixirc_options] || []
-
-    {test_elixirc_options, opts} =
-      cond do
-        not Keyword.get(opts, :breakpoints, false) ->
-          {test_elixirc_options, opts}
-
-        IEx.started?() ->
-          {Keyword.put(test_elixirc_options, :debug_info, true), Keyword.put(opts, :trace, true)}
-
-        true ->
-          Mix.shell().error("you must run \"iex -S mix test\" when using -b/--breakpoints")
-          {test_elixirc_options, Keyword.delete(opts, :breakpoints)}
-      end
 
     # Configure ExUnit now and then again so the task options override test_helper.exs
     {ex_unit_opts, allowed_files} = process_ex_unit_opts(opts)
@@ -942,7 +923,6 @@ defmodule Mix.Tasks.Test do
   end
 
   @option_keys [
-    :breakpoints,
     :trace,
     :max_cases,
     :max_failures,

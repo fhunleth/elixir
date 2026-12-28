@@ -120,7 +120,7 @@ while [ $I -le $LENGTH ]; do
     -v|--no-halt|--color|--no-color)
         C=1
         ;;
-    -e|-r|-pr|-pa|-pz|--eval|--remsh|--dot-iex|--dbg)
+    -e|-r|-pr|-pa|-pz|--eval|--remsh|--dot-iex)
         C=2
         ;;
     --rpc-eval)

@@ -55,22 +55,11 @@ iex> [104, 101, 108, 108, 111]
 ~c"hello"
 ```
 
-When Elixir sees a list of printable ASCII numbers, Elixir will print that as a charlist (literally a list of characters). Charlists are quite common when interfacing with existing Erlang code. Whenever you see a value in IEx and you are not quite sure what it is, you can use [`i`](`IEx.Helpers.i/1`) to retrieve information about it:
+When Elixir sees a list of printable ASCII numbers, Elixir will print that as a charlist (literally a list of characters). Charlists are quite common when interfacing with existing Erlang code. You can see the underlying integers by passing `charlists: :as_lists` to `inspect/2`:
 
 ```elixir
-iex> i ~c"hello"
-Term
-  i ~c"hello"
-Data type
-  List
-Description
-  ...
-Raw representation
-  [104, 101, 108, 108, 111]
-Reference modules
-  List
-Implemented protocols
-  ...
+iex> inspect(~c"hello", charlists: :as_lists)
+"[104, 101, 108, 108, 111]"
 ```
 
 We will talk more about charlists in the ["Binaries, strings, and charlists"](binaries-strings-and-charlists.md) chapter.

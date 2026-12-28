@@ -17,7 +17,6 @@ defmodule Kernel.CLI do
     errors: [],
     verbose_compile: false,
     profile: nil,
-    pry: false,
     mode: :elixir
   }
 
@@ -30,10 +29,6 @@ defmodule Kernel.CLI do
     {config, argv} = parse_argv(argv)
     System.argv(Enum.map(argv, &IO.chardata_to_string/1))
     System.no_halt(config.no_halt)
-
-    if config.pry do
-      Application.put_env(:elixir, :dbg_callback, {IEx.Pry, :dbg, []})
-    end
 
     fun = fn _ ->
       errors = process_commands(config)
@@ -357,20 +352,6 @@ defmodule Kernel.CLI do
   end
 
   ## IEx
-
-  defp parse_argv([~c"--dbg", backend | t], %{mode: :iex} = config) do
-    case backend do
-      ~c"pry" ->
-        parse_argv(t, %{config | pry: true})
-
-      ~c"kernel" ->
-        parse_argv(t, %{config | pry: false})
-
-      _ ->
-        error = "--dbg : Unknown dbg backend #{inspect(backend)}"
-        parse_argv(t, %{config | errors: [error | config.errors]})
-    end
-  end
 
   defp parse_argv([~c"--dot-iex", _ | t], %{mode: :iex} = config), do: parse_argv(t, config)
   defp parse_argv([~c"--remsh", _ | t], %{mode: :iex} = config), do: parse_argv(t, config)

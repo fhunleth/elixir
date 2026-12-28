@@ -12,7 +12,7 @@ defmodule IEx.App do
       Application.put_env(:stdlib, :shell_multiline_prompt, {IEx.Config, :prompt})
     end
 
-    children = [IEx.Config, IEx.Broker, IEx.Pry]
+    children = [IEx.Config]
     Supervisor.start_link(children, strategy: :one_for_one, name: IEx.Supervisor)
   end
 end

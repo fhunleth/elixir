@@ -16,43 +16,11 @@ defmodule IEx.Evaluator do
     * keeping expression history
 
   """
-  def init(command, server, leader, start, opts) do
-    ref = make_ref()
-    old_leader = Process.group_leader()
-    Process.group_leader(self(), leader)
-
-    old_server = Process.get(:iex_server)
+  def init(server, start, opts) do
     Process.put(:iex_server, server)
-
-    old_evaluator = Process.get(:iex_evaluator)
-    Process.put(:iex_evaluator, ref)
-
-    if old_evaluator do
-      send(self(), {:done, old_evaluator, false})
-    end
-
-    state = loop_state(ref, server, IEx.History.init(start), opts)
-    command == :ack && :proc_lib.init_ack(self())
-
-    try do
-      loop(state)
-    after
-      Process.group_leader(self(), old_leader)
-
-      if old_server do
-        Process.put(:iex_server, old_server)
-      else
-        Process.delete(:iex_server)
-      end
-
-      if old_evaluator do
-        Process.put(:iex_evaluator, old_evaluator)
-      else
-        Process.delete(:iex_evaluator)
-      end
-
-      :ok
-    end
+    state = loop_state(server, IEx.History.init(start), opts)
+    :proc_lib.init_ack(self())
+    loop(state)
   end
 
   @break_trigger ~c"#iex:break\n"
@@ -204,7 +172,7 @@ defmodule IEx.Evaluator do
     end
   end
 
-  defp loop(%{server: server, ref: ref} = state) do
+  defp loop(%{server: server} = state) do
     receive do
       {:reader_errored, ^server} ->
         Process.put(:iex_error, true)
@@ -229,11 +197,8 @@ defmodule IEx.Evaluator do
         send(receiver, {ref, value})
         loop(state)
 
-      {:done, ^server, next?} ->
-        {:ok, next?}
-
-      {:done, ^ref, next?} ->
-        {:ok, next?}
+      {:done, ^server} ->
+        :ok
     end
   end
 
@@ -254,19 +219,16 @@ defmodule IEx.Evaluator do
         do: var_name
   end
 
-  defp loop_state(ref, server, history, opts) do
+  defp loop_state(server, history, opts) do
     env = opts[:env] || Code.env_for_eval(file: "iex")
     {_, _, env} = Code.eval_quoted_with_env(quote(do: import(IEx.Helpers)), [], env)
-    stacktrace = opts[:stacktrace]
     binding = opts[:binding] || []
 
     state = %{
       binding: binding,
       env: env,
       server: server,
-      history: history,
-      stacktrace: stacktrace,
-      ref: ref
+      history: history
     }
 
     dot_iex = opts[:dot_iex] || Config.dot_iex()
@@ -322,7 +284,6 @@ defmodule IEx.Evaluator do
 
   defp safe_eval_and_inspect(forms, counter, state) do
     put_history(state)
-    put_whereami(state)
     {result, _diagnostics} = with_diagnostics(fn -> eval_and_inspect(forms, counter, state) end)
     Process.delete(:iex_error)
     {:ok, result}
@@ -333,7 +294,6 @@ defmodule IEx.Evaluator do
       {:error, state}
   after
     Process.delete(:iex_history)
-    Process.delete(:iex_whereami)
   end
 
   # Diagnostics go to the group leader, alongside results and errors,
@@ -345,14 +305,6 @@ defmodule IEx.Evaluator do
 
   defp put_history(%{history: history}) do
     Process.put(:iex_history, history)
-  end
-
-  defp put_whereami(%{env: %{file: "iex"}}) do
-    :ok
-  end
-
-  defp put_whereami(%{env: %{file: file, line: line}, stacktrace: stacktrace}) do
-    Process.put(:iex_whereami, {file, line, stacktrace})
   end
 
   defp eval_and_inspect(forms, line, state) do

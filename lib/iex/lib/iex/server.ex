@@ -10,7 +10,6 @@ defmodule IEx.Server do
 
     * reading input from the group leader and writing to the group leader
     * sending messages to the evaluator
-    * taking over the evaluator process when using `IEx.pry/0` or setting up breakpoints
 
   """
 
@@ -18,8 +17,8 @@ defmodule IEx.Server do
           prefix: String.t(),
           env: Macro.Env.t(),
           binding: keyword(),
-          on_eof: :stop_evaluator | :halt,
-          register: boolean()
+          dot_iex: String.t(),
+          on_eof: :stop_evaluator | :halt
         ]
 
   @doc false
@@ -40,17 +39,12 @@ defmodule IEx.Server do
     * `:binding` - an initial set of variables for the evaluator
     * `:dot_iex` - the path to the `.iex.exs` file to load; an empty string skips loading one
     * `:on_eof` - if it should `:stop_evaluator` (default) or `:halt` the system
-    * `:register` - if this shell should be registered in the broker (default is `true`)
 
   """
   @doc since: "1.8.0"
   @spec run(run_opts) :: :ok
   def run(opts) when is_list(opts) do
-    if Keyword.get(opts, :register, true) do
-      IEx.Broker.register(self())
-    end
-
-    run_without_registration(init_state(opts), opts, nil)
+    run_session(init_state(opts), opts, nil)
   end
 
   ## Private APIs
@@ -58,41 +52,22 @@ defmodule IEx.Server do
   # Starts IEx to run directly from the Erlang shell.
   #
   # The server is spawned only after the callback is done.
-  #
-  # If there is any takeover during the callback execution
-  # we spawn a new server for it without waiting for its
-  # conclusion.
   @doc false
   @spec run_from_shell(keyword, {module, atom, [any]}) :: :ok
   def run_from_shell(opts, {m, f, a}) do
-    opts[:register] && IEx.Broker.register(self())
     Process.flag(:trap_exit, true)
     {pid, ref} = spawn_monitor(m, f, a)
-    shell_loop(opts, pid, ref)
-  end
 
-  defp shell_loop(opts, pid, ref) do
     receive do
-      {:take_over, take_pid, take_ref, take_location, take_whereami, take_opts} ->
-        IO.puts(IEx.color(:eval_interrupt, "Break reached: #{take_location}#{take_whereami}"))
-
-        if take_over?(take_pid, take_ref, 1, true) do
-          run_without_registration(init_state(opts), take_opts, nil)
-        else
-          shell_loop(opts, pid, ref)
-        end
-
       {:DOWN, ^ref, :process, ^pid, :normal} ->
-        run_without_registration(init_state(opts), opts, nil)
+        run(opts)
 
       {:DOWN, ^ref, :process, ^pid, _reason} ->
         :ok
     end
   end
 
-  # Since we want to register only once, this function is the
-  # reentrant point for starting a new shell (instead of run/run_from_shell).
-  defp run_without_registration(state, opts, input) do
+  defp run_session(state, opts, input) do
     Process.flag(:trap_exit, true)
     Process.link(Process.group_leader())
 
@@ -100,7 +75,7 @@ defmodule IEx.Server do
       "Interactive Elixir (#{System.version()}) - press Ctrl+C to exit (type h() ENTER for help)"
     )
 
-    evaluator = start_evaluator(state.counter, Keyword.merge(state.evaluator_options, opts))
+    evaluator = start_evaluator(state.counter, opts)
     loop(state, evaluator, Process.monitor(evaluator), input)
   end
 
@@ -108,8 +83,8 @@ defmodule IEx.Server do
   # Made public but undocumented for testing.
   @doc false
   def start_evaluator(counter, opts) do
-    args = [:ack, self(), Process.group_leader(), counter, opts]
-    evaluator = opts[:evaluator] || :proc_lib.start(IEx.Evaluator, :init, args)
+    args = [self(), counter, opts]
+    evaluator = :proc_lib.start(IEx.Evaluator, :init, args)
     Process.put(:evaluator, evaluator)
     evaluator
   end
@@ -119,15 +94,14 @@ defmodule IEx.Server do
   defp stop_evaluator(evaluator, evaluator_ref) do
     Process.delete(:evaluator)
     Process.demonitor(evaluator_ref, [:flush])
-    send(evaluator, {:done, self(), false})
+    send(evaluator, {:done, self()})
     :ok
   end
 
-  defp rerun(state, opts, evaluator, evaluator_ref, input) do
+  defp rerun(state, evaluator, evaluator_ref, input) do
     IO.puts("")
     stop_evaluator(evaluator, evaluator_ref)
-    state = reset_state(state)
-    run_without_registration(state, opts, input)
+    run_session(%{state | parser_state: []}, state.evaluator_options, input)
   end
 
   defp loop(state, evaluator, evaluator_ref, input) do
@@ -201,47 +175,6 @@ defmodule IEx.Server do
     end
   end
 
-  defp wait_common(state, evaluator, evaluator_ref, input) do
-    receive do
-      msg ->
-        handle_common(msg, state, evaluator, evaluator_ref, input, fn state ->
-          wait_common(state, evaluator, evaluator_ref, input)
-        end)
-    end
-  end
-
-  # Take process.
-  #
-  # A take process may also happen if the evaluator dies,
-  # then a new evaluator is created to replace the dead one.
-  defp handle_common(
-         {:take_over, take_pid, take_ref, take_location, take_whereami, take_opts},
-         state,
-         evaluator,
-         evaluator_ref,
-         input,
-         callback
-       ) do
-    cond do
-      evaluator == take_opts[:evaluator] ->
-        IO.puts(IEx.color(:eval_interrupt, "Break reached: #{take_location}#{take_whereami}"))
-
-        if take_over?(take_pid, take_ref, state.counter + 1, true) do
-          # Since we are in process, also bump the counter
-          state = reset_state(bump_counter(state))
-          loop(state, evaluator, evaluator_ref, input)
-        else
-          callback.(state)
-        end
-
-      take_over?(take_pid, take_ref, take_location, take_whereami, take_opts, state.counter) ->
-        rerun(state, take_opts, evaluator, evaluator_ref, input)
-
-      true ->
-        callback.(state)
-    end
-  end
-
   # User did ^G while the evaluator was busy or stuck
   defp handle_common(
          {:EXIT, _pid, :interrupt},
@@ -253,7 +186,7 @@ defmodule IEx.Server do
        ) do
     io_error("** (EXIT) interrupted")
     Process.exit(evaluator, :kill)
-    rerun(state, [], evaluator, evaluator_ref, input)
+    rerun(state, evaluator, evaluator_ref, input)
   end
 
   defp handle_common(
@@ -273,19 +206,7 @@ defmodule IEx.Server do
   end
 
   defp handle_common({:respawn, evaluator}, state, evaluator, evaluator_ref, input, _callback) do
-    rerun(bump_counter(state), [], evaluator, evaluator_ref, input)
-  end
-
-  defp handle_common(
-         {:continue, evaluator, next?},
-         state,
-         evaluator,
-         evaluator_ref,
-         input,
-         _callback
-       ) do
-    send(evaluator, {:done, self(), next?})
-    wait_common(state, evaluator, evaluator_ref, input)
+    rerun(%{state | counter: state.counter + 1}, evaluator, evaluator_ref, input)
   end
 
   defp handle_common(
@@ -306,42 +227,12 @@ defmodule IEx.Server do
         io_error("** (IEx.Error) #{type} when printing EXIT message: #{inspect(detail)}")
     end
 
-    rerun(state, [], evaluator, evaluator_ref, input)
+    rerun(state, evaluator, evaluator_ref, input)
   end
 
   defp handle_common(_, state, _evaluator, _evaluator_ref, _input, callback) do
     callback.(state)
   end
-
-  defp take_over?(take_pid, take_ref, take_location, take_whereami, take_opts, counter) do
-    evaluator = take_opts[:evaluator] || self()
-    message = "Request to pry #{inspect(evaluator)} at #{take_location}#{take_whereami}"
-    interrupt = IEx.color(:eval_interrupt, "#{message}\nAllow? [Yn] ")
-    answer = yes?(IO.gets(:stdio, interrupt))
-    take_over?(take_pid, take_ref, counter, answer)
-  end
-
-  defp take_over?(take_pid, take_ref, counter, response) when is_boolean(response) do
-    case IEx.Broker.respond(take_pid, take_ref, counter, response) do
-      :ok ->
-        true
-
-      {:error, :refused} ->
-        false
-
-      {:error, :already_accepted} ->
-        io_error("** session was already accepted elsewhere")
-        false
-    end
-  end
-
-  defp yes?(string) when is_binary(string),
-    do: String.trim(string) in ["", "y", "Y", "yes", "YES", "Yes"]
-
-  defp yes?(charlist) when is_list(charlist),
-    do: yes?(List.to_string(charlist))
-
-  defp yes?(_), do: false
 
   ## State
 
@@ -363,20 +254,6 @@ defmodule IEx.Server do
       expand_fun: expand_fun,
       evaluator_options: Keyword.take(opts, [:dot_iex])
     }
-  end
-
-  # For the state, reset only reset the parser state.
-  # The counter will continue going up as the input process is shared.
-  # The opts can also set "dot_iex" and the "evaluator" itself,
-  # but those are not stored: they are temporary to whatever is rerunning.
-  # Once the rerunning session restarts, we keep the same evaluator_options
-  # and rollback to a new evaluator.
-  defp reset_state(state) do
-    %{state | parser_state: []}
-  end
-
-  defp bump_counter(state) do
-    update_in(state.counter, &(&1 + 1))
   end
 
   ## IO

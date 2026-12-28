@@ -110,7 +110,7 @@ defmodule Mix.Tasks.Help do
     Mix.raise("Unexpected arguments, expected \"mix help --search PATTERN\"")
   end
 
-  @compile {:no_warn_undefined, IEx.Introspection}
+  import Mix.Introspection, only: [ansi_opts: 0]
 
   def run(["app:" <> app]) do
     loadpaths!()
@@ -152,13 +152,13 @@ defmodule Mix.Tasks.Help do
   end
 
   def run(["t:" <> type]),
-    do: run_iex_doc(:t, type)
+    do: run_doc(:t, type)
 
   def run(["c:" <> callback]),
-    do: run_iex_doc(:b, callback)
+    do: run_doc(:b, callback)
 
   def run([module = <<first, _::binary>>]) when first in ?A..?Z or first == ?:,
-    do: run_iex_doc(:h, module)
+    do: run_doc(:h, module)
 
   def run([task]) do
     loadpaths!()
@@ -175,30 +175,18 @@ defmodule Mix.Tasks.Help do
     Mix.raise("Unexpected arguments, expected \"mix help\" or \"mix help TASK\"")
   end
 
-  defp run_iex_doc(type, string) do
+  defp run_doc(type, string) do
     loadpaths!()
 
-    iex_colors = Application.get_env(:iex, :colors, [])
-    mix_colors = Application.get_env(:mix, :colors, [])
-
-    try do
-      Application.put_env(:iex, :colors, mix_colors)
-
-      string
-      |> Code.string_to_quoted!()
-      |> IEx.Introspection.decompose(__ENV__)
-      |> case do
-        :error -> Mix.raise("Invalid expression: #{string}")
-        decomposition -> apply(IEx.Introspection, type, [decomposition])
-      end
-    after
-      Application.put_env(:iex, :colors, iex_colors)
+    string
+    |> Code.string_to_quoted!()
+    |> Mix.Introspection.decompose(__ENV__)
+    |> case do
+      :error -> Mix.raise("Invalid expression: #{string}")
+      decomposition -> apply(Mix.Introspection, type, [decomposition])
     end
-  end
 
-  defp ansi_opts do
-    opts = Application.get_env(:mix, :colors)
-    [width: width(), enabled: ansi_docs?(opts)] ++ opts
+    :ok
   end
 
   defp print_doc(task, {doc, location, note}, opts) do
@@ -230,17 +218,6 @@ defmodule Mix.Tasks.Help do
     aliases = Mix.Project.config()[:aliases]
 
     Map.new(aliases, fn {alias_name, alias_tasks} -> {Atom.to_string(alias_name), alias_tasks} end)
-  end
-
-  defp ansi_docs?(opts) do
-    Keyword.get(opts, :enabled, IO.ANSI.enabled?())
-  end
-
-  defp width() do
-    case :io.columns() do
-      {:ok, width} -> min(width, 80)
-      {:error, _} -> 80
-    end
   end
 
   defp format_task(task, max, doc) do

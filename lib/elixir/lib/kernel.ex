@@ -6293,31 +6293,10 @@ defmodule Kernel do
 
   With no arguments, `dbg()` debugs information about the current binding. See `binding/1`.
 
-  ## `dbg` inside IEx
-
-  You can enable IEx to replace `dbg` with its `IEx.pry/0` backend by calling:
-
-      $ iex --dbg pry
-
-  In such cases, `dbg` will start a `pry` session where you can interact with
-  the imports, aliases, and variables of the current environment at the location
-  of the `dbg` call.
-
-  If you call `dbg` at the end of a pipeline (using `|>`) within IEx, you are able
-  to go through each step of the pipeline one by one by entering "next" (or "n").
-
-  Note `dbg` only supports stepping for pipelines (in other words, it can only
-  step through the code it sees). For general stepping, you can set breakpoints
-  using `IEx.break!/4`.
-
-  For more information, [see IEx documentation](https://iex.hexdocs.pm/IEx.html#module-dbg-and-breakpoints).
-
   ## Configuring the debug function
 
   One of the benefits of `dbg/2` is that its debugging logic is configurable,
-  allowing tools to extend `dbg` with enhanced behaviour. This is done, for
-  example, by `IEx` which extends `dbg` with an interactive shell where you
-  can directly inspect and access values.
+  allowing tools to extend `dbg` with enhanced behaviour.
 
   The debug function can be configured at compile time through the `:dbg_callback`
   key of the `:elixir` application. The debug function must be a

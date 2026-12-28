@@ -246,7 +246,6 @@ defmodule ExUnit do
         3. globally via "ExUnit.start(timeout: x)" configuration
         4. by running "mix test --timeout x" which sets timeout
         5. or by running "mix test --trace" which sets timeout to infinity
-           (useful when using IEx.pry/0)
 
       where "x" is the timeout given as integer in milliseconds (defaults to 60_000).
       """

@@ -62,13 +62,11 @@ iex> c("math.ex", ".")
 [Math]
 ```
 
-And now we can access them:
+And now we can access the documentation from the command line:
 
-```elixir
-iex> h Math # Docs for module Math
-...
-iex> h Math.sum # Docs for the sum function
-...
+```console
+$ elixir -pa . -S mix help Math
+$ elixir -pa . -S mix help Math.sum
 ```
 
 When we compiled the module, you may have noticed Elixir created a `Elixir.Math.beam` file. That's the bytecode for the module and that's where the documentation is stored.

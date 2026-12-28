@@ -217,12 +217,7 @@ iex> sigil_r(<<"foo">>, [?i])
 ~r/foo/i
 ```
 
-We can access the documentation for the `~r` sigil via `sigil_r`:
-
-```elixir
-iex> h sigil_r
-...
-```
+We can access the documentation for the `~r` sigil with `mix help Kernel.sigil_r/2`.
 
 We can also provide our own sigils by implementing functions that follow the `sigil_{character}` pattern. For example, let's implement the `~i` sigil that returns an integer (with the optional `n` modifier to make it negative):
 

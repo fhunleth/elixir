@@ -11,7 +11,6 @@ defmodule Module.CheckerTest do
     [
       Collectable,
       Enumerable,
-      IEx.Info,
       Inspect,
       JSON.Encoder,
       List.Chars,

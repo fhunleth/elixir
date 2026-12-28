@@ -102,7 +102,6 @@ defmodule IEx.Config do
   end
 
   # Used by default on evaluation cycle
-  defp default_color(:eval_interrupt), do: [:yellow]
   defp default_color(:eval_result), do: [:yellow]
   defp default_color(:eval_error), do: [:red]
   defp default_color(:eval_info), do: [:normal]
@@ -116,17 +115,6 @@ defmodule IEx.Config do
   # Used by inspect
   defp default_color(:syntax_colors) do
     IO.ANSI.syntax_colors()
-  end
-
-  # Used by ansi docs
-  defp default_color(doc_color) do
-    IO.ANSI.Docs.default_options() |> Keyword.fetch!(doc_color)
-  end
-
-  def ansi_docs() do
-    colors = Application.get_env(:iex, :colors, [])
-    enabled = colors_enabled?(colors)
-    [width: width(), enabled: enabled] ++ colors
   end
 
   def inspect_opts() do

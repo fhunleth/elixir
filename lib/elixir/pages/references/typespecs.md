@@ -417,7 +417,7 @@ For example, for the `MyBehaviour` module defined in "Optional callbacks" above:
     MyBehaviour.behaviour_info(:optional_callbacks)
     #=> ["MACRO-non_vital_macro": 2, non_vital_fun: 0]
 
-When using `iex`, the `IEx.Helpers.b/1` helper is also available.
+Use `mix help c:MODULE` to display a module's callback documentation.
 
 ## Pitfalls
 

@@ -30,7 +30,7 @@ defmodule IEx.Autocomplete do
   The expansion logic.
 
   Some of the expansion has to use the current shell
-  environment, which is found via the broker.
+  environment, which is found via the shell process.
   """
   def expand(code, shell \\ :shell.whereis()) do
     case path_fragment(code) do
@@ -41,7 +41,6 @@ defmodule IEx.Autocomplete do
 
   defp expand_code(code, shell) do
     code = Enum.reverse(code)
-    helper = get_helper(code)
 
     case Code.Fragment.cursor_context(code) do
       {:alias, alias} ->
@@ -59,12 +58,6 @@ defmodule IEx.Autocomplete do
               do: %{kind: :export, name: name, arity: 2}
 
         filter_and_format_expansion(keywords ++ operators, List.to_string(hint))
-
-      expansion when helper == ?b ->
-        expand_typespecs(expansion, shell, &get_module_callbacks/1)
-
-      expansion when helper == ?t ->
-        expand_typespecs(expansion, shell, &get_module_types/1)
 
       {:dot, path, hint} ->
         if alias = alias_only(path, hint, code, shell) do
@@ -130,21 +123,6 @@ defmodule IEx.Autocomplete do
     end
   end
 
-  defp get_helper(expr) do
-    with [helper | rest] when helper in ~c"bt" <- expr,
-         [space_or_paren, char | _] <- squeeze_spaces(rest),
-         true <-
-           space_or_paren in ~c" (" and
-             (char in ?A..?Z or char in ?a..?z or char in ?0..?9 or char in ~c"_:") do
-      helper
-    else
-      _ -> nil
-    end
-  end
-
-  defp squeeze_spaces(~c"  " ++ rest), do: squeeze_spaces([?\s | rest])
-  defp squeeze_spaces(rest), do: rest
-
   @doc false
   def exports(mod) do
     if ensure_loaded?(mod) and function_exported?(mod, :__info__, 1) do
@@ -153,25 +131,6 @@ defmodule IEx.Autocomplete do
       mod.module_info(:exports) -- [module_info: 0, module_info: 1]
     end
   end
-
-  ## Typespecs
-
-  defp expand_typespecs({:dot, path, hint}, shell, fun) do
-    hint = List.to_string(hint)
-
-    case expand_dot_path(path, shell) do
-      {:ok, mod} when is_atom(mod) ->
-        mod
-        |> fun.()
-        |> match_exports(hint, false)
-        |> format_expansion(hint)
-
-      _ ->
-        no()
-    end
-  end
-
-  defp expand_typespecs(_, _, _), do: no()
 
   ## Expand call
 
@@ -676,41 +635,6 @@ defmodule IEx.Autocomplete do
     end
   end
 
-  defp get_module_types(mod) do
-    if ensure_loaded?(mod) do
-      case Code.Typespec.fetch_types(mod) do
-        {:ok, types} ->
-          for {kind, {name, _, args}} <- types,
-              kind in [:type, :opaque] do
-            {name, length(args)}
-          end
-
-        :error ->
-          []
-      end
-    else
-      []
-    end
-  end
-
-  defp get_module_callbacks(mod) do
-    if ensure_loaded?(mod) do
-      case Code.Typespec.fetch_callbacks(mod) do
-        {:ok, callbacks} ->
-          for {name_arity, _} <- callbacks do
-            {_kind, name, arity} = IEx.Introspection.translate_callback_name_arity(name_arity)
-
-            {name, arity}
-          end
-
-        :error ->
-          []
-      end
-    else
-      []
-    end
-  end
-
   defp get_docs(mod, kinds, fun \\ nil) do
     case Code.fetch_docs(mod) do
       {:docs_v1, _, _, _, _, _, docs} ->
@@ -809,8 +733,16 @@ defmodule IEx.Autocomplete do
 
   ## Evaluator interface
 
+  defp evaluator(shell) do
+    with true <- is_pid(shell),
+         {:dictionary, dictionary} <- Process.info(shell, :dictionary),
+         pid when is_pid(pid) <- dictionary[:evaluator] do
+      {pid, shell}
+    end
+  end
+
   defp imports_from_env(shell) do
-    with {evaluator, server} <- IEx.Broker.evaluator(shell),
+    with {evaluator, server} <- evaluator(shell),
          env_fields = IEx.Evaluator.fields_from_env(evaluator, server, [:functions, :macros]),
          %{functions: funs, macros: macros} <- env_fields do
       funs ++ macros
@@ -820,7 +752,7 @@ defmodule IEx.Autocomplete do
   end
 
   defp aliases_from_env(shell) do
-    with {evaluator, server} <- IEx.Broker.evaluator(shell),
+    with {evaluator, server} <- evaluator(shell),
          %{aliases: aliases} <- IEx.Evaluator.fields_from_env(evaluator, server, [:aliases]) do
       aliases
     else
@@ -829,7 +761,7 @@ defmodule IEx.Autocomplete do
   end
 
   defp variables_from_binding(hint, shell) do
-    with {evaluator, server} <- IEx.Broker.evaluator(shell) do
+    with {evaluator, server} <- evaluator(shell) do
       IEx.Evaluator.variables_from_binding(evaluator, server, hint)
     else
       _ -> []
@@ -837,7 +769,7 @@ defmodule IEx.Autocomplete do
   end
 
   defp value_from_binding([var | path], shell) do
-    with {evaluator, server} <- IEx.Broker.evaluator(shell) do
+    with {evaluator, server} <- evaluator(shell) do
       IEx.Evaluator.value_from_binding(evaluator, server, var, path)
     else
       _ -> :error

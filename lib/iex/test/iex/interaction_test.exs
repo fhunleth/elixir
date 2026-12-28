@@ -184,10 +184,10 @@ defmodule IEx.InteractionTest do
   end
 
   test "exception while invoking conflicting helpers" do
-    import File, only: [open: 1], warn: false
+    import File, only: [cd: 1], warn: false
 
-    assert capture_iex("open('README.md')", [], env: __ENV__) =~
-             ~r"conflicting open/1 import from modules File and IEx.Helpers"
+    assert capture_iex(~s|cd(".")|, [], env: __ENV__) =~
+             "conflicting cd/1 import from modules IEx.Helpers and File"
   end
 
   test "receive exit" do

@@ -15,14 +15,6 @@ IEx.configure(colors: [enabled: false], dot_iex: "/path/to/unknown/file")
 {line_exclude, line_include} =
   if line = System.get_env("LINE"), do: {[:test], [line: line]}, else: {[], []}
 
-erlang_doc_exclude =
-  if match?({:docs_v1, _, _, _, %{}, _, _}, Code.fetch_docs(:array)) do
-    []
-  else
-    IO.puts("Erlang/OTP compiled without docs, some tests are excluded...")
-    [:erlang_doc]
-  end
-
 source_exclude =
   if :deterministic in :compile.env_compiler_options() do
     [:requires_source]
@@ -45,7 +37,7 @@ ex_unit_opts =
   [
     trace: !!System.get_env("TRACE"),
     include: line_include,
-    exclude: line_exclude ++ erlang_doc_exclude ++ source_exclude ++ cover_exclude,
+    exclude: line_exclude ++ source_exclude ++ cover_exclude,
     assert_receive_timeout: String.to_integer(System.get_env("ELIXIR_ASSERT_TIMEOUT", "300"))
   ] ++ maybe_seed_opt
 
@@ -138,18 +130,5 @@ PathHelpers.write_beam(
   defmodule HelperExampleModule do
     def fun(_arg), do: :ok
     defmacro macro(_arg), do: :ok
-  end
-)
-
-PathHelpers.write_beam(
-  defmodule PryExampleModule do
-    def one(_arg), do: :ok
-    def two(_arg1, _arg2), do: :ok
-  end
-)
-
-PathHelpers.write_beam(
-  defmodule PryExampleStruct do
-    defstruct one: nil
   end
 )

@@ -2,14 +2,22 @@
 # SPDX-FileCopyrightText: 2021 The Elixir Team
 # SPDX-FileCopyrightText: 2012 Plataformatec
 
-# Convenience helpers for showing docs, specs, types
-# and opening modules. Invoked directly from IEx.Helpers.
-defmodule IEx.Introspection do
+defmodule Mix.Introspection do
   @moduledoc false
 
-  import IEx, only: [dont_display_result: 0]
-
   alias Code.Typespec
+
+  def ansi_opts do
+    colors = Application.get_env(:mix, :colors, [])
+    [width: width(), enabled: Keyword.get_lazy(colors, :enabled, &IO.ANSI.enabled?/0)] ++ colors
+  end
+
+  defp width do
+    case :io.columns() do
+      {:ok, width} -> min(width, 80)
+      {:error, _} -> 80
+    end
+  end
 
   @doc """
   Decomposes an introspection call into `{mod, fun, arity}`,
@@ -101,54 +109,6 @@ defmodule IEx.Introspection do
   end
 
   @doc """
-  Opens the given module, mfa, file/line, binary.
-  """
-  def open(module) when is_atom(module) do
-    case source_location(module) do
-      {:ok, tuple} -> open(tuple)
-      {:error, reason} -> puts_error("Could not open #{inspect(module)}, #{reason}")
-    end
-
-    dont_display_result()
-  end
-
-  def open({module, function}) when is_atom(module) and is_atom(function) do
-    case source_location({module, function}) do
-      {:ok, tuple} -> open(tuple)
-      {:error, reason} -> puts_error("Could not open #{inspect(module)}.#{function}, #{reason}")
-    end
-
-    dont_display_result()
-  end
-
-  def open({module, function, arity})
-      when is_atom(module) and is_atom(function) and is_integer(arity) do
-    case source_location({module, function, arity}) do
-      {:ok, tuple} ->
-        open(tuple)
-
-      {:error, reason} ->
-        puts_error("Could not open #{inspect(module)}.#{function}/#{arity}, #{reason}")
-    end
-
-    dont_display_result()
-  end
-
-  def open({file, line}) when is_binary(file) and is_integer(line) do
-    case open_location(file, line) do
-      {:ok, result} -> IO.write(IEx.color(:eval_info, result))
-      {:error, message} -> puts_error(message)
-    end
-
-    dont_display_result()
-  end
-
-  def open(invalid) do
-    puts_error("Invalid arguments for open helper: #{inspect(invalid)}")
-    dont_display_result()
-  end
-
-  @doc """
   Opens the given file at the given line using the ELIXIR_EDITOR or EDITOR
   environment variable.
 
@@ -186,55 +146,6 @@ defmodule IEx.Introspection do
       {:win32, _} -> ~s("#{arg}")
       _ -> "'" <> String.replace(arg, "'", "'\\''") <> "'"
     end
-  end
-
-  @doc """
-  Prints source code.
-  """
-  def source(module) when is_atom(module) do
-    case source_location(module) do
-      {:ok, {file, line}} ->
-        print_source(file, line)
-
-      {:error, reason} ->
-        puts_error("Could not show source for #{inspect(module)}, #{reason}")
-    end
-
-    dont_display_result()
-  end
-
-  def source({module, function}) when is_atom(module) and is_atom(function) do
-    case source_location({module, function}) do
-      {:ok, {file, line}} ->
-        print_source(file, line)
-
-      {:error, reason} ->
-        puts_error("Could not show source for #{inspect(module)}.#{function}, #{reason}")
-    end
-
-    dont_display_result()
-  end
-
-  def source({module, function, arity})
-      when is_atom(module) and is_atom(function) and is_integer(arity) do
-    case source_location({module, function, arity}) do
-      {:ok, {file, line}} ->
-        print_source(file, line)
-
-      {:error, reason} ->
-        puts_error("Could not show source for #{inspect(module)}.#{function}/#{arity}, #{reason}")
-    end
-
-    dont_display_result()
-  end
-
-  def source(invalid) do
-    puts_error("Invalid arguments for source helper: #{inspect(invalid)}")
-    dont_display_result()
-  end
-
-  defp print_source(file, line) do
-    IO.puts(Path.relative_to_cwd(file) <> ":" <> Integer.to_string(line))
   end
 
   @doc """
@@ -374,8 +285,6 @@ defmodule IEx.Introspection do
       {:error, reason} ->
         puts_error("Could not load module #{inspect(module)}, got: #{reason}")
     end
-
-    dont_display_result()
   end
 
   def h({module, function}) when is_atom(module) and is_atom(function) do
@@ -427,8 +336,6 @@ defmodule IEx.Introspection do
       {:error, reason} ->
         puts_error("Could not load module #{inspect(module)}, got: #{reason}")
     end
-
-    dont_display_result()
   end
 
   def h({module, function, arity})
@@ -455,21 +362,10 @@ defmodule IEx.Introspection do
       {:error, reason} ->
         puts_error("Could not load module #{inspect(module)}, got: #{reason}")
     end
-
-    dont_display_result()
   end
 
   def h(invalid) do
-    puts_error(
-      "The \"h\" helper expects a Module, Module.fun or Module.fun/arity, got: #{inspect(invalid)}"
-    )
-
-    puts_error(
-      "If instead of accessing documentation you would like more information about a value " <>
-        "or about the result of an expression, use the \"i\" helper instead"
-    )
-
-    dont_display_result()
+    puts_error("Expected a Module, Module.fun or Module.fun/arity, got: #{inspect(invalid)}")
   end
 
   defp h_mod_fun_arity(mod, fun, arity) when is_atom(mod) do
@@ -654,8 +550,6 @@ defmodule IEx.Introspection do
         |> add_optional_callback_docs(mod)
         |> Enum.each(fn {_, definition, _, _} -> IO.puts(definition) end)
     end
-
-    dont_display_result()
   end
 
   def b({mod, fun}) when is_atom(mod) and is_atom(fun) do
@@ -666,8 +560,6 @@ defmodule IEx.Introspection do
       [] -> docs_not_found("#{inspect(mod)}.#{fun}")
       docs -> Enum.each(docs, &print_typespec/1)
     end
-
-    dont_display_result()
   end
 
   def b({mod, fun, arity}) when is_atom(mod) and is_atom(fun) and is_integer(arity) do
@@ -678,13 +570,10 @@ defmodule IEx.Introspection do
       [] -> docs_not_found("#{inspect(mod)}.#{fun}/#{arity}")
       docs -> Enum.each(docs, &print_typespec/1)
     end
-
-    dont_display_result()
   end
 
   def b(invalid) do
-    puts_error("Invalid arguments for b helper: #{inspect(invalid)}")
-    dont_display_result()
+    puts_error("Invalid callback: #{inspect(invalid)}")
   end
 
   defp get_callback_docs(mod, filter) do
@@ -735,7 +624,7 @@ defmodule IEx.Introspection do
     {:type, line, :bounded_fun, [unpack_caller(head) | tail]}
   end
 
-  def translate_callback_name_arity({name, arity}) do
+  defp translate_callback_name_arity({name, arity}) do
     case Atom.to_string(name) do
       "MACRO-" <> macro_name -> {:macrocallback, String.to_unsafe_atom(macro_name), arity - 1}
       _ -> {:callback, name, arity}
@@ -789,8 +678,6 @@ defmodule IEx.Introspection do
         |> Enum.sort_by(fn {_, {name, _, args}} -> {name, length(args)} end)
         |> Enum.each(&(&1 |> format_type() |> IO.puts()))
     end
-
-    dont_display_result()
   end
 
   def t({module, type}) when is_atom(module) and is_atom(type) do
@@ -816,8 +703,6 @@ defmodule IEx.Introspection do
             end)
         end
     end
-
-    dont_display_result()
   end
 
   def t({module, type, arity}) when is_atom(module) and is_atom(type) and is_integer(arity) do
@@ -845,13 +730,10 @@ defmodule IEx.Introspection do
             |> print_typespec()
         end
     end
-
-    dont_display_result()
   end
 
   def t(invalid) do
-    puts_error("Invalid arguments for t helper: #{inspect(invalid)}")
-    dont_display_result()
+    puts_error("Invalid type: #{inspect(invalid)}")
   end
 
   defp type_doc(type, arity, typespec, format, docs) do
@@ -878,7 +760,7 @@ defmodule IEx.Introspection do
   defp format_typespec(definition, kind, nesting) do
     {:@, [], [{kind, [], [definition]}]}
     |> Code.quoted_to_algebra()
-    |> Inspect.Algebra.format(IEx.Config.width())
+    |> Inspect.Algebra.format(width())
     |> IO.iodata_to_binary()
     |> color_prefix_with_line()
     |> indent(nesting)
@@ -895,12 +777,12 @@ defmodule IEx.Introspection do
 
   defp color_prefix_with_line(string) do
     [left, right] = :binary.split(string, " ")
-    IEx.color(:doc_inline_code, left) <> " " <> right
+    color(:doc_inline_code, left) <> " " <> right
   end
 
   defp print_doc(headings, types, format, doc, metadata) do
     doc = translate_doc(doc) || ""
-    opts = IEx.Config.ansi_docs()
+    opts = ansi_opts()
     IO.ANSI.Docs.print_headings(headings, opts)
     IO.write(types)
     IO.ANSI.Docs.print_metadata(metadata, opts)
@@ -910,7 +792,7 @@ defmodule IEx.Introspection do
   defp print_typespec({format, types, doc, metadata}) do
     IO.puts(types)
     doc = translate_doc(doc)
-    opts = IEx.Config.ansi_docs()
+    opts = ansi_opts()
     IO.ANSI.Docs.print_metadata(metadata, opts)
     doc && IO.ANSI.Docs.print(doc, format, opts)
   end
@@ -944,14 +826,14 @@ defmodule IEx.Introspection do
   defp behaviour_found(for) do
     puts_error("""
     No documentation for function #{for} was found, but there is a callback with the same name.
-    You can view callback documentation with the b/1 helper.
+    Use mix help c:#{for} to view callback documentation.
     """)
   end
 
   defp type_found(for) do
     puts_error("""
     No documentation for function #{for} was found, but there is a type with the same name.
-    You can view type documentation with the t/1 helper.
+    Use mix help t:#{for} to view type documentation.
     """)
   end
 
@@ -960,6 +842,22 @@ defmodule IEx.Introspection do
   end
 
   defp puts_error(string) do
-    IO.puts(IEx.color(:eval_error, string))
+    IO.puts(color(:eval_error, string))
+  end
+
+  defp color(key, string) do
+    opts = ansi_opts()
+
+    default =
+      case key do
+        :eval_error -> :red
+        :doc_inline_code -> Keyword.fetch!(IO.ANSI.Docs.default_options(), key)
+      end
+
+    if ansi = opts[:enabled] && Keyword.get(opts, key, default) do
+      IO.ANSI.format([ansi | string], true)
+    else
+      string
+    end
   end
 end

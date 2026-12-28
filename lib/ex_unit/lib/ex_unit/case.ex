@@ -347,7 +347,6 @@ defmodule ExUnit.Case do
           accumulate: boolean(),
           persist: boolean()
         ]
-  @compile {:no_warn_undefined, [IEx.Pry]}
   @reserved [:module, :file, :line, :test, :async, :registered, :describe]
 
   @doc false
@@ -438,7 +437,7 @@ defmodule ExUnit.Case do
     end
 
     contents =
-      case annotate_test(contents, __CALLER__) do
+      case contents do
         [do: block] ->
           quote do
             unquote(block)
@@ -475,16 +474,6 @@ defmodule ExUnit.Case do
        ]}
 
     {:__block__, [], [name, def]}
-  end
-
-  defp annotate_test(contents, caller) do
-    if Application.get_env(:ex_unit, :breakpoints, false) and Keyword.keyword?(contents) do
-      for {key, expr} <- contents do
-        {key, IEx.Pry.annotate_quoted(expr, true, caller)}
-      end
-    else
-      contents
-    end
   end
 
   @doc """
