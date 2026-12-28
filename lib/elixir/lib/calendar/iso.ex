@@ -137,17 +137,12 @@ defmodule Calendar.ISO do
 
   @behaviour Calendar
 
-  import Bitwise, only: [band: 2, >>>: 2, <<<: 2]
-
   @unix_epoch 62_167_219_200
   unix_start = (315_537_897_600 + @unix_epoch) * -1_000_000
   unix_end = 315_569_519_999_999_999 - @unix_epoch * 1_000_000
   @unix_range_microseconds unix_start..unix_end
 
-  # Weekday conversion
   @days_per_week 7
-  @weekday_multiplier div(1 <<< 30, @days_per_week)
-  @weekday_bias_base (1 <<< 27) + (1 <<< 23)
 
   defguardp is_format(term) when term in [:basic, :extended]
 
@@ -201,16 +196,9 @@ defmodule Calendar.ISO do
   @seconds_per_hour 60 * 60
   # Note that this does *not* handle leap seconds.
   @seconds_per_day 24 * 60 * 60
-  @last_second_of_the_day @seconds_per_day - 1
   @microseconds_per_second 1_000_000
-  @microseconds_per_minute @seconds_per_minute * @microseconds_per_second
   @microseconds_per_hour @seconds_per_hour * @microseconds_per_second
   @parts_per_day @seconds_per_day * @microseconds_per_second
-
-  @minutes_reciprocal div(1 <<< 42, @microseconds_per_minute >>> 8) + 1
-  @seconds_reciprocal div(1 <<< 40, @microseconds_per_second >>> 6) + 1
-  @minutes_from_seconds_reciprocal div(1 <<< 32, @seconds_per_minute) + 1
-  @hours_from_seconds_reciprocal div(1 <<< 32, @seconds_per_hour) + 1
 
   # Combine ASCII digit offsets so each field needs only one subtraction.
   @two_digit_ascii_offset ?0 * 11
@@ -223,23 +211,6 @@ defmodule Calendar.ISO do
   # with ~D[0000-01-01]. Era "1" starts
   # on ~D[0001-01-01] which is 366 days later.
   @iso_epoch 366
-
-  # Constants for date calculations using 400-year era cycles.
-  # The algorithm uses a March-based year where March 1 is day 0.
-  # Reference: Neri C, Schneider L. "Euclidean Affine Functions and
-  # their Application to Calendar Algorithms". Softw Pract Exper. 2022.
-  @days_per_year 365
-  @years_per_era 400
-  @days_per_era @years_per_era * @days_per_year + 97
-  @days_per_4_years 4 * @days_per_year
-  @days_per_100_years 100 * @days_per_year + 24
-  @march_1_offset 31 + 29
-  @unix_epoch_days 719_528
-
-  # Month calculation constants: in a March-based year, each 5-month
-  # cycle has exactly 153 days (31+30+31+30+31 or 31+30+31+30+31).
-  @days_per_5_months 153
-  @months_per_cycle 5
 
   [match_basic_date, match_ext_date, guard_date, read_date] =
     quote do
@@ -686,11 +657,11 @@ defmodule Calendar.ISO do
                 {year, month, day}
 
               _ ->
-                base_days = valid_date_to_iso_days(year, month, day)
+                base_days = :calendar.date_to_gregorian_days(year, month, day)
                 date_from_iso_days(base_days + extra_days)
             end
 
-          {hour, minute, second} = seconds_to_time(seconds)
+          {hour, minute, second} = :calendar.seconds_to_time(seconds)
 
           {:ok, {year, month, day, hour, minute, second, microsecond}, offset}
       end
@@ -899,21 +870,10 @@ defmodule Calendar.ISO do
     total_microseconds = divide_by_parts_per_day(parts_in_day, parts_per_day)
     {hours, microseconds_in_hour} = div_rem(total_microseconds, @microseconds_per_hour)
 
-    {minutes, seconds, microseconds} = microseconds_in_hour_to_time(microseconds_in_hour)
+    seconds_in_hour = div(microseconds_in_hour, @microseconds_per_second)
+    {0, minutes, seconds} = :calendar.seconds_to_time(seconds_in_hour)
+    microseconds = rem(microseconds_in_hour, @microseconds_per_second)
     {hours, minutes, seconds, {microseconds, 6}}
-  end
-
-  # Adapted from https://www.benjoffe.com/fast-time-of-day
-  @compile {:inline, microseconds_in_hour_to_time: 1}
-  defp microseconds_in_hour_to_time(microseconds_in_hour)
-       when microseconds_in_hour in 0..(@microseconds_per_hour - 1)//1 do
-    # Pre-shifts keep reciprocal products within small integers on 64-bit BEAM.
-    minutes = ((microseconds_in_hour >>> 8) * @minutes_reciprocal) >>> 42
-    seconds_in_hour = ((microseconds_in_hour >>> 6) * @seconds_reciprocal) >>> 40
-
-    microseconds = microseconds_in_hour - seconds_in_hour * @microseconds_per_second
-    seconds = band(seconds_in_hour + minutes * 4, 63)
-    {minutes, seconds, microseconds}
   end
 
   defp divide_by_parts_per_day(parts_in_day, @parts_per_day), do: parts_in_day
@@ -925,51 +885,12 @@ defmodule Calendar.ISO do
   @doc false
   def date_to_iso_days(year, month, day) do
     ensure_day_in_month!(year, month, day)
-    valid_date_to_iso_days(year, month, day)
-  end
-
-  defp valid_date_to_iso_days(0, 1, 1), do: 0
-  defp valid_date_to_iso_days(1970, 1, 1), do: @unix_epoch_days
-
-  defp valid_date_to_iso_days(year, month, day) do
-    y = if month <= 2, do: year - 1, else: year
-    era = if y >= 0, do: div(y, @years_per_era), else: div(y - 399, @years_per_era)
-    year_of_era = y - era * @years_per_era
-    month_prime = if month > 2, do: month - 3, else: month + 9
-    day_of_year = div(@days_per_5_months * month_prime + 2, @months_per_cycle) + day - 1
-
-    day_of_era =
-      @days_per_year * year_of_era + div(year_of_era, 4) - div(year_of_era, 100) + day_of_year
-
-    era * @days_per_era + day_of_era + @march_1_offset
+    :calendar.date_to_gregorian_days(year, month, day)
   end
 
   # Converts count of days since 0000-01-01 to {year, month, day} tuple.
   @doc false
-  def date_from_iso_days(days) do
-    z = days - @march_1_offset
-    era = if z >= 0, do: div(z, @days_per_era), else: div(z - @days_per_era + 1, @days_per_era)
-    day_of_era = z - era * @days_per_era
-
-    year_of_era =
-      div(
-        day_of_era - div(day_of_era, @days_per_4_years) + div(day_of_era, @days_per_100_years) -
-          div(day_of_era, @days_per_era - 1),
-        @days_per_year
-      )
-
-    day_of_year =
-      day_of_era -
-        (@days_per_year * year_of_era + div(year_of_era, 4) - div(year_of_era, 100))
-
-    month_prime = div(@months_per_cycle * day_of_year + 2, @days_per_5_months)
-    day = day_of_year - div(@days_per_5_months * month_prime + 2, @months_per_cycle) + 1
-    month = if month_prime < 10, do: month_prime + 3, else: month_prime - 9
-    year = year_of_era + era * @years_per_era
-    year = if month <= 2, do: year + 1, else: year
-
-    {year, month, day}
-  end
+  defdelegate date_from_iso_days(days), to: :calendar, as: :gregorian_days_to_date
 
   defp div_rem(int1, int2) do
     div = div(int1, int2)
@@ -1010,15 +931,8 @@ defmodule Calendar.ISO do
   @spec days_in_month(year, month) :: 28..31
   @impl true
   def days_in_month(year, month) when is_year(year) and is_month(month) do
-    days_in_month_guarded(year, month)
+    :calendar.last_day_of_the_month(year, month)
   end
-
-  defp days_in_month_guarded(year, 2) do
-    if leap_year?(year), do: 29, else: 28
-  end
-
-  defp days_in_month_guarded(_, month) when month in [4, 6, 9, 11], do: 30
-  defp days_in_month_guarded(_, _), do: 31
 
   @doc """
   Returns how many months there are in the given year.
@@ -1056,10 +970,8 @@ defmodule Calendar.ISO do
   @doc since: "1.3.0"
   @spec leap_year?(year) :: boolean()
   @impl true
-  @compile {:inline, leap_year?: 1}
   def leap_year?(year) when is_year(year) do
-    # Neri-Schneider test via Ben Joffe: https://www.benjoffe.com/fast-leap-year
-    band(year, 3) === 0 and (band(year, 15) === 0 or rem(year, 100) !== 0)
+    :calendar.is_leap_year(year)
   end
 
   @doc """
@@ -1120,27 +1032,18 @@ defmodule Calendar.ISO do
   end
 
   @doc false
-  # Adapted from https://www.benjoffe.com/fast-day-of-week
-  # Bounds keep arithmetic within signed 60-bit small integers on 64-bit BEAM.
-  def iso_days_to_day_of_week(days, starting_on) when days in -75_497_467..58_720_260 do
-    bias = day_of_week_bias(starting_on)
-    band((days * @weekday_multiplier + bias) >>> 27, 7)
-  end
-
   def iso_days_to_day_of_week(days, starting_on) do
-    days = rem(days, @days_per_week)
-    iso_days_to_day_of_week(days, starting_on)
+    Integer.mod(days + weekday_offset(starting_on), @days_per_week) + 1
   end
 
-  @compile {:inline, day_of_week_bias: 1}
-  defp day_of_week_bias(:default), do: @weekday_bias_base - 2 * @weekday_multiplier
-  defp day_of_week_bias(:monday), do: @weekday_bias_base - 2 * @weekday_multiplier
-  defp day_of_week_bias(:tuesday), do: @weekday_bias_base - 3 * @weekday_multiplier
-  defp day_of_week_bias(:wednesday), do: @weekday_bias_base - 4 * @weekday_multiplier
-  defp day_of_week_bias(:thursday), do: @weekday_bias_base + 2 * @weekday_multiplier
-  defp day_of_week_bias(:friday), do: @weekday_bias_base + @weekday_multiplier
-  defp day_of_week_bias(:saturday), do: @weekday_bias_base
-  defp day_of_week_bias(:sunday), do: @weekday_bias_base - @weekday_multiplier
+  defp weekday_offset(:default), do: 5
+  defp weekday_offset(:monday), do: 5
+  defp weekday_offset(:tuesday), do: 4
+  defp weekday_offset(:wednesday), do: 3
+  defp weekday_offset(:thursday), do: 2
+  defp weekday_offset(:friday), do: 1
+  defp weekday_offset(:saturday), do: 0
+  defp weekday_offset(:sunday), do: 6
 
   @doc """
   Calculates the day of the year from the given `year`, `month`, and `day`.
@@ -1161,8 +1064,7 @@ defmodule Calendar.ISO do
   @spec day_of_year(year, month, day) :: day_of_year()
   @impl true
   def day_of_year(year, month, day) do
-    ensure_day_in_month!(year, month, day)
-    days_before_month(month) + leap_day_offset(year, month) + day
+    date_to_iso_days(year, month, day) - :calendar.date_to_gregorian_days(year, 1, 1) + 1
   end
 
   @doc """
@@ -1722,7 +1624,7 @@ defmodule Calendar.ISO do
   @spec valid_date?(year, month, day) :: boolean
   def valid_date?(year, month, day)
       when is_integer(year) and is_integer(month) and is_integer(day) do
-    is_month(month) and day in 1..days_in_month_guarded(year, month)
+    :calendar.valid_date(year, month, day)
   end
 
   @doc """
@@ -1925,12 +1827,8 @@ defmodule Calendar.ISO do
 
   @doc false
   def shift_days({year, month, day}, days) do
-    {year, month, day} =
-      valid_date_to_iso_days(year, month, day)
-      |> Kernel.+(days)
-      |> date_from_iso_days()
-
-    {year, month, day}
+    first = :calendar.date_to_gregorian_days(year, month, 1)
+    date_from_iso_days(first + day - 1 + days)
   end
 
   defp shift_months({year, month, day}, months) do
@@ -2052,7 +1950,7 @@ defmodule Calendar.ISO do
       {seconds, microseconds} = div_rem(total, @microseconds_per_second)
       seconds = @unix_epoch + seconds
       precision = precision_for_unit(unit)
-      {date, time} = iso_seconds_to_datetime(seconds)
+      {date, time} = :calendar.gregorian_seconds_to_datetime(seconds)
       {:ok, date, time, {microseconds, precision}}
     else
       {:error, :invalid_unix_time}
@@ -2191,44 +2089,6 @@ defmodule Calendar.ISO do
     else
       {days + days_offset, {parts, ppd}}
     end
-  end
-
-  defp leap_day_offset(_year, month) when month < 3, do: 0
-
-  defp leap_day_offset(year, _month) do
-    if leap_year?(year), do: 1, else: 0
-  end
-
-  defp days_before_month(1), do: 0
-  defp days_before_month(2), do: 31
-  defp days_before_month(3), do: 59
-  defp days_before_month(4), do: 90
-  defp days_before_month(5), do: 120
-  defp days_before_month(6), do: 151
-  defp days_before_month(7), do: 181
-  defp days_before_month(8), do: 212
-  defp days_before_month(9), do: 243
-  defp days_before_month(10), do: 273
-  defp days_before_month(11), do: 304
-  defp days_before_month(12), do: 334
-
-  defp iso_seconds_to_datetime(seconds) do
-    {days, rest_seconds} = div_rem(seconds, @seconds_per_day)
-
-    date = date_from_iso_days(days)
-    time = seconds_to_time(rest_seconds)
-    {date, time}
-  end
-
-  # Adapted from https://www.benjoffe.com/fast-time-of-day
-  defp seconds_to_time(seconds) when seconds in 0..@last_second_of_the_day do
-    total_minutes = (seconds * @minutes_from_seconds_reciprocal) >>> 32
-    hour = (seconds * @hours_from_seconds_reciprocal) >>> 32
-
-    minute = band(total_minutes + hour * 4, 63)
-    second = band(seconds + total_minutes * 4, 63)
-
-    {hour, minute, second}
   end
 
   defp ensure_day_in_month!(year, month, day) when is_integer(day) do

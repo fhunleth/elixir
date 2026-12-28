@@ -88,7 +88,7 @@ defmodule Calendar.ISOTest do
     end
   end
 
-  test "iso_days_to_day_of_week/2 at fast-path boundaries" do
+  test "iso_days_to_day_of_week/2 for large positive and negative day counts" do
     offsets = [
       default: 5,
       monday: 5,
