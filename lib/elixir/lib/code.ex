@@ -410,7 +410,7 @@ defmodule Code do
   """
   @spec append_path(Path.t(), cache: boolean()) :: boolean()
   def append_path(path, opts \\ []) do
-    apply(:code, :add_pathz, [to_charlist(Path.expand(path)) | cache(opts)]) == true
+    :code.add_pathz(to_charlist(Path.expand(path)), cache(opts)) == true
   end
 
   @doc """
@@ -441,7 +441,7 @@ defmodule Code do
   """
   @spec prepend_path(Path.t(), cache: boolean()) :: boolean()
   def prepend_path(path, opts \\ []) do
-    apply(:code, :add_patha, [to_charlist(Path.expand(path)) | cache(opts)]) == true
+    :code.add_patha(to_charlist(Path.expand(path)), cache(opts)) == true
   end
 
   @doc """
@@ -470,7 +470,7 @@ defmodule Code do
   @doc since: "1.15.0"
   @spec prepend_paths([Path.t()], cache: boolean()) :: :ok
   def prepend_paths(paths, opts \\ []) when is_list(paths) do
-    apply(:code, :add_pathsa, [Enum.map(paths, &to_charlist(Path.expand(&1))) | cache(opts)])
+    :code.add_pathsa(Enum.map(paths, &to_charlist(Path.expand(&1))), cache(opts))
   end
 
   @doc """
@@ -499,15 +499,11 @@ defmodule Code do
   @doc since: "1.15.0"
   @spec append_paths([Path.t()], cache: boolean()) :: :ok
   def append_paths(paths, opts \\ []) when is_list(paths) do
-    apply(:code, :add_pathsz, [Enum.map(paths, &to_charlist(Path.expand(&1))) | cache(opts)])
+    :code.add_pathsz(Enum.map(paths, &to_charlist(Path.expand(&1))), cache(opts))
   end
 
   defp cache(opts) do
-    if function_exported?(:code, :add_path, 2) do
-      if opts[:cache], do: [:cache], else: [:nocache]
-    else
-      []
-    end
+    if opts[:cache], do: :cache, else: :nocache
   end
 
   @doc """
